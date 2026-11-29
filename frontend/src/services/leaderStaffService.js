@@ -75,8 +75,6 @@ export async function uploadInspectionImages(files) {
     formData.append('images', files);
   }
 
-  const response = await api.post('/leader-staff/upload-inspection-image', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
+  const response = await api.post('/leader-staff/upload-inspection-image', formData);
   return response.data;
 }

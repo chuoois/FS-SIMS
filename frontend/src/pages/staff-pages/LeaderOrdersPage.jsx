@@ -310,43 +310,38 @@ export const LeaderOrdersPage = () => {
     if (files.length === 0) return;
     try {
       setUploadingPhotos(true);
-      try {
-        const uploadRes = await uploadInspectionImages(files);
-        const urls = Array.isArray(uploadRes?.data)
-          ? uploadRes.data
-          : (uploadRes?.data?.urls || uploadRes?.data?.images || uploadRes?.urls || uploadRes?.images || []);
-        if (urls.length > 0) {
-          setInspectionImages((prev) => [...prev, ...urls]);
-          toast.success(`Đã tải lên ${urls.length} ảnh thành phẩm.`);
-          e.target.value = '';
-          return;
-        }
-      } catch (uploadErr) {
-        console.warn('Upload API không khả dụng, dùng data URL preview cục bộ:', uploadErr);
+      const uploadRes = await uploadInspectionImages(files);
+      const urls = Array.isArray(uploadRes?.data)
+        ? uploadRes.data
+        : (uploadRes?.data?.urls || uploadRes?.data?.images || uploadRes?.urls || uploadRes?.images || []);
+      if (urls.length === 0) {
+        toast.error('Máy chủ không trả về đường dẫn ảnh. Vui lòng thử lại hoặc dán link ảnh.');
+        return;
       }
-      files.forEach((file) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          if (reader.result) {
-            setInspectionImages((prev) => [...prev, reader.result]);
-          }
-        };
-        reader.readAsDataURL(file);
-      });
-      toast.success(`Đã thêm ${files.length} ảnh thành phẩm.`);
-      e.target.value = '';
-    } catch (err) {
-      console.error('Lỗi tải ảnh:', err);
-      toast.error('Không thể đọc file ảnh.');
+      setInspectionImages((prev) => [...prev, ...urls]);
+      toast.success(`Đã tải lên ${urls.length} ảnh thành phẩm.`);
+    } catch (uploadErr) {
+      console.error('Lỗi tải ảnh nghiệm thu:', uploadErr);
+      toast.error(
+        uploadErr?.response?.data?.detail ||
+          uploadErr?.response?.data?.message ||
+          'Không thể tải ảnh lên máy chủ (chỉ hỗ trợ JPG, PNG, WEBP tối đa 5MB).'
+      );
     } finally {
+      e.target.value = '';
       setUploadingPhotos(false);
     }
   };
 
   const handleAddPhotoUrl = (e) => {
     e.preventDefault();
-    if (!newPhotoUrl.trim()) return;
-    setInspectionImages((prev) => [...prev, newPhotoUrl.trim()]);
+    const trimmed = newPhotoUrl.trim();
+    if (!trimmed) return;
+    if (trimmed.startsWith('data:') || trimmed.length > 500) {
+      toast.error('URL ảnh không hợp lệ hoặc quá dài (tối đa 500 ký tự).');
+      return;
+    }
+    setInspectionImages((prev) => [...prev, trimmed]);
     setNewPhotoUrl('');
     toast.success('Đã thêm liên kết ảnh.');
   };

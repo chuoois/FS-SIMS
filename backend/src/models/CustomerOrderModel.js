@@ -932,7 +932,15 @@ async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) 
     noteParts.push(`[Gửi nghiệm thu]: ${String(note).trim()}`);
   }
   if (images && images.length > 0) {
-    const imgList = Array.isArray(images) ? images.filter(Boolean) : [images];
+    const imgList = (Array.isArray(images) ? images : [images])
+      .map((img) => (typeof img === 'string' ? img : (img?.imageUrl || img?.image_url || img?.url || '')))
+      .map((url) => String(url).trim())
+      .filter(Boolean);
+    if (imgList.some((url) => url.startsWith('data:') || url.length > 500)) {
+      const err = new Error('Ảnh nghiệm thu phải là đường dẫn URL hợp lệ (tối đa 500 ký tự).');
+      err.statusCode = 400;
+      throw err;
+    }
     if (imgList.length > 0) {
       // 1. Lưu vào bảng CustomerOrderImage
       try {
@@ -946,7 +954,7 @@ async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) 
           });
           const imageRecords = imgList.map((url, idx) => ({
             order_id: orderId,
-            image_url: String(url).trim(),
+            image_url: url,
             image_type: 'INSPECTION',
             sort_order: idx,
             createby: String(leaderId),

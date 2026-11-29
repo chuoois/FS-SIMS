@@ -98,9 +98,7 @@ export async function uploadProductionDesignImages(id, files = [], urlList = [],
   if (orderItemId) {
     formData.append('order_item_id', String(orderItemId));
   }
-  const response = await api.post(`/production-orders/${id}/upload-design-images`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
+  const response = await api.post(`/production-orders/${id}/upload-design-images`, formData);
   return response.data;
 }
 

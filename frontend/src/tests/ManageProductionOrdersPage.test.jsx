@@ -343,4 +343,71 @@ describe('ManageProductionOrdersPage Component', () => {
       expect(screen.getByText(/Tất cả sản phẩm/i)).toBeInTheDocument();
     });
   });
+
+  it('displays order-level worker inspection images and note in both image modal and detail modal', async () => {
+    const user = userEvent.setup();
+    const orderUnderInspection = {
+      ...mockProductionOrders[0],
+      order_status: 'UNDER_INSPECTION',
+    };
+    const detailWithWorkerImages = {
+      ...orderUnderInspection,
+      generalInspectionImages: [
+        'https://res.cloudinary.com/demo/worker-finished-1.jpg',
+        'https://res.cloudinary.com/demo/worker-finished-2.jpg',
+      ],
+      inspectionImages: [
+        'https://res.cloudinary.com/demo/worker-finished-1.jpg',
+        'https://res.cloudinary.com/demo/worker-finished-2.jpg',
+      ],
+      inspectionNote: 'Đã sơn PU 3 lớp, mời Chủ xưởng kiểm tra',
+    };
+
+    productionOrderService.getProductionOrders.mockResolvedValueOnce({
+      data: [orderUnderInspection],
+      meta: { total: 1, totalPages: 1, page: 1, limit: 10 },
+    });
+    productionOrderService.getProductionOrderDetail.mockResolvedValue({
+      data: detailWithWorkerImages,
+    });
+
+    render(<ManageProductionOrdersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Duyệt ảnh/i })).toBeInTheDocument();
+    });
+
+    // 1. Mở Modal Hồ sơ ảnh & Nghiệm thu (mặc định tab Tất cả sản phẩm)
+    await user.click(screen.getByRole('button', { name: /Duyệt ảnh/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Hồ sơ ảnh chung toàn lệnh')).toBeInTheDocument();
+      expect(screen.getByText('Ảnh thành phẩm thợ gửi (2)')).toBeInTheDocument();
+      expect(screen.getByText(/Đã sơn PU 3 lớp, mời Chủ xưởng kiểm tra/i)).toBeInTheDocument();
+      const imgs = screen.getAllByAltText(/Ảnh thành phẩm thợ gửi/i);
+      expect(imgs).toHaveLength(2);
+      expect(imgs[0]).toHaveAttribute('src', 'https://res.cloudinary.com/demo/worker-finished-1.jpg');
+    });
+
+    // 2. Chuyển sang tab từng món — vẫn đọc được ảnh toàn lệnh thợ gửi
+    await user.click(screen.getByRole('button', { name: /#1\. Tủ quần áo gỗ sồi Nga 4 cánh/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Ảnh thành phẩm thực tế (2)')).toBeInTheDocument();
+      expect(screen.getByText('Ảnh thành phẩm toàn lệnh từ thợ (2)')).toBeInTheDocument();
+      expect(screen.queryByText(/Thợ đang gia công, chưa nộp ảnh nghiệm thu/i)).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Đóng hồ sơ ảnh' }));
+
+    // 3. Mở Modal Chi tiết lệnh gia công — vẫn thấy ảnh thợ gửi kể cả trong thẻ sản phẩm
+    await user.click(screen.getByRole('button', { name: /Chi tiết/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Ảnh đối chiếu toàn lệnh và phản hồi từ thợ')).toBeInTheDocument();
+      expect(screen.getByText('Ảnh thành phẩm thợ gửi (2)')).toBeInTheDocument();
+      expect(screen.getByText('Ảnh thành phẩm thợ nộp (2)')).toBeInTheDocument();
+      expect(screen.getByText('Theo hồ sơ chung')).toBeInTheDocument();
+    });
+  });
 });

@@ -128,14 +128,18 @@ function toOrderManagementDTO(raw) {
   // 2. Fallback đọc từ note cũ nếu bảng chưa có ảnh (tương thích ngược đơn cũ)
   if (order.note) {
     if (inspectionImages.length === 0) {
-      const imgMatch = order.note.match(/\[(?:Ảnh nghiệm thu|INSPECTION_IMAGES)\]:\s*([^\n\r]+)/i);
-      if (imgMatch && imgMatch[1]) {
-        inspectionImages = imgMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
+      const imgMatches = Array.from(
+        order.note.matchAll(/\[(?:Ảnh nghiệm thu|INSPECTION_IMAGES)\]:\s*([^\n\r]+)/gi)
+      );
+      const lastImgMatch = imgMatches[imgMatches.length - 1];
+      if (lastImgMatch && lastImgMatch[1]) {
+        inspectionImages = lastImgMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
       }
     }
-    const noteMatch = order.note.match(/\[Gửi nghiệm thu\]:\s*([^\n\r]+)/i);
-    if (noteMatch && noteMatch[1]) {
-      inspectionNote = noteMatch[1].trim();
+    const noteMatches = Array.from(order.note.matchAll(/\[Gửi nghiệm thu\]:\s*([^\n\r]+)/gi));
+    const lastNoteMatch = noteMatches[noteMatches.length - 1];
+    if (lastNoteMatch && lastNoteMatch[1]) {
+      inspectionNote = lastNoteMatch[1].trim();
     }
   }
 

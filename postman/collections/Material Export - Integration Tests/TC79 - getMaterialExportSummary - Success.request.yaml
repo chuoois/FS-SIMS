@@ -1,6 +1,0 @@
-$kind: http-request
-url: "{{baseUrl}}/api/material-exports/summary"
-method: GET
-headers:
-  Authorization: Bearer {{accessToken}}
-order: 4000

@@ -1,6 +1,0 @@
-$kind: http-request
-url: "{{baseUrl}}/api/material-exports/next-code"
-method: GET
-headers:
-  Authorization: Bearer {{accessToken}}
-order: 6000

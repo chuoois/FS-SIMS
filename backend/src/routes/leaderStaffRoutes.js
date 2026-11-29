@@ -15,6 +15,7 @@ const {
 
 const { authenticate, requireRole } = require('../middlewares/authMiddleware');
 const upload = require('../middlewares/uploadMiddleware');
+const { ApiError } = require('../utils/ApiError');
 
 const router = express.Router();
 
@@ -38,7 +39,19 @@ router.post('/orders/:id/progress', leaderProgress);
 router.post('/orders/:id/submit-inspection', leaderSubmit);
 
 // 7. Upload hình ảnh thành phẩm nghiệm thu
-router.post('/upload-inspection-image', upload.array('images', 5), uploadInspectionImage);
+router.post(
+  '/upload-inspection-image',
+  (req, res, next) => {
+    upload.array('images', 5)(req, res, (err) => {
+      if (err) {
+        console.error('[leaderStaffRoutes.upload-inspection-image]', err);
+        return next(new ApiError(400, err.message || 'Lỗi khi tải ảnh nghiệm thu lên máy chủ.'));
+      }
+      return next();
+    });
+  },
+  uploadInspectionImage
+);
 
 module.exports = router;
 

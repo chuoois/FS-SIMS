@@ -248,5 +248,32 @@ describe('LeaderOrdersPage Component', () => {
       expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/nghiệm thu/i));
     });
   });
+
+  it('hiển thị lỗi rõ ràng khi upload ảnh nghiệm thu thất bại thay vì lưu base64 cục bộ', async () => {
+    const user = userEvent.setup();
+    leaderStaffService.uploadInspectionImages.mockRejectedValueOnce({
+      response: { data: { detail: 'Chỉ hỗ trợ ảnh JPG, PNG, WEBP tối đa 5MB.' } },
+    });
+
+    render(<LeaderOrdersPage />);
+    await waitFor(() => {
+      expect(screen.getByText('Nghiệm thu')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByText('Nghiệm thu'));
+
+    const fileInput = document.querySelector('input[type="file"]');
+    const badFile = new File(['bad'], 'test.heic', { type: 'image/heic' });
+    await user.upload(fileInput, badFile);
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Chỉ hỗ trợ ảnh JPG, PNG, WEBP tối đa 5MB.');
+    });
+
+    await user.click(screen.getByText('Xác nhận nộp nghiệm thu'));
+    expect(leaderStaffService.leaderSubmitInspection).toHaveBeenCalledWith(2, expect.objectContaining({
+      images: [],
+    }));
+  });
 });
 

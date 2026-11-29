@@ -501,6 +501,113 @@ describe('productionOrderController Unit Tests', () => {
         })
       );
     });
+
+    it('includes order-level inspection images submitted by leader and inspection note', async () => {
+      findProductionOrderById.mockResolvedValue({
+        production_id: 101,
+        production_code: 'LGC-202611-0001',
+        order_id: 201,
+        items: [
+          {
+            production_item_id: 1,
+            order_item_id: 10,
+            quantity_planned: 1,
+            quantity_done: 0,
+            orderItem: { order_item_id: 10, item_name: 'Tủ áo gỗ sồi' },
+          },
+        ],
+      });
+      CustomerOrderImage.findAll.mockResolvedValue([
+        {
+          order_image_id: 1,
+          order_item_id: null,
+          image_url: 'https://res.cloudinary.com/demo/inspection-general.jpg',
+          image_type: 'INSPECTION',
+        },
+        {
+          order_image_id: 2,
+          order_item_id: 10,
+          image_url: 'https://res.cloudinary.com/demo/inspection-item-10.jpg',
+          image_type: 'FINISHED',
+        },
+      ]);
+      findOrderById.mockResolvedValue({
+        order_id: 201,
+        order_code: 'ORD-202611-0001',
+        status: 'UNDER_INSPECTION',
+        note: '[Gửi nghiệm thu]: Đã sơn PU hoàn thiện',
+        inspectionImages: [
+          {
+            order_image_id: 1,
+            order_item_id: null,
+            image_url: 'https://res.cloudinary.com/demo/inspection-general.jpg',
+            image_type: 'INSPECTION',
+          },
+          {
+            order_image_id: 2,
+            order_item_id: 10,
+            image_url: 'https://res.cloudinary.com/demo/inspection-item-10.jpg',
+            image_type: 'FINISHED',
+          },
+        ],
+        images: [],
+      });
+
+      const req = createRequest({ params: { id: '101' } });
+      const res = createResponse();
+
+      await getProductionOrderDetail(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      const payload = res.json.mock.calls[0][0].data;
+      expect(payload.generalInspectionImages).toEqual([
+        'https://res.cloudinary.com/demo/inspection-general.jpg',
+      ]);
+      expect(payload.inspectionImages).toEqual(
+        expect.arrayContaining([
+          'https://res.cloudinary.com/demo/inspection-general.jpg',
+          'https://res.cloudinary.com/demo/inspection-item-10.jpg',
+        ])
+      );
+      expect(payload.items[0].inspectionImages).toEqual([
+        'https://res.cloudinary.com/demo/inspection-item-10.jpg',
+      ]);
+      expect(payload.inspectionNote).toBe('Đã sơn PU hoàn thiện');
+    });
+
+    it('falls back to inspection images stored in order note when CustomerOrderImage is empty', async () => {
+      findProductionOrderById.mockResolvedValue({
+        production_id: 102,
+        production_code: 'LGC-202611-0002',
+        order_id: 202,
+        items: [],
+      });
+      CustomerOrderImage.findAll.mockResolvedValue([]);
+      findOrderById.mockResolvedValue({
+        order_id: 202,
+        order_code: 'ORD-202611-0002',
+        status: 'UNDER_INSPECTION',
+        note: '[Ảnh nghiệm thu]: https://example.com/photo1.jpg, https://example.com/photo2.jpg',
+        inspectionImages: [],
+        images: [],
+      });
+
+      const req = createRequest({ params: { id: '102' } });
+      const res = createResponse();
+
+      await getProductionOrderDetail(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      const payload = res.json.mock.calls[0][0].data;
+      expect(payload.generalInspectionImages).toEqual([
+        'https://example.com/photo1.jpg',
+        'https://example.com/photo2.jpg',
+      ]);
+      expect(payload.inspectionImages).toEqual([
+        'https://example.com/photo1.jpg',
+        'https://example.com/photo2.jpg',
+      ]);
+    });
   });
 
   describe('uploadDesignImages', () => {

@@ -311,11 +311,22 @@ async function getProductionOrderDetail(req, res, next) {
     const poDto = toProductionOrderDTO(po);
 
     // Lấy ảnh của đơn hàng liên kết (cả DESIGN và INSPECTION)
-    let generalDesignImages = [];
-    let generalInspectionImages = [];
-    let allDesignImages = [];
-    let allInspectionImages = [];
+    const generalDesignImages = [];
+    const generalInspectionImages = [];
+    const allDesignImages = [];
+    const allInspectionImages = [];
     let orderDetail = null;
+
+    const addUniqueUrl = (list, url) => {
+      const trimmed = typeof url === 'string' ? url.trim() : '';
+      if (trimmed && !list.includes(trimmed)) {
+        list.push(trimmed);
+      }
+    };
+
+    const getRecordImageType = (record) => String(record?.image_type || 'INSPECTION').trim().toUpperCase();
+    const isDesignType = (imgType) => imgType === 'DESIGN';
+    const isInspectionType = (imgType) => imgType === 'INSPECTION' || imgType === 'FINISHED';
 
     // Danh sách ảnh từ bảng CustomerOrderImage
     let orderImageRecords = [];
@@ -330,6 +341,23 @@ async function getProductionOrderDetail(req, res, next) {
         console.warn('[productionOrderController.getProductionOrderDetail] Không thể tải ảnh CustomerOrderImage:', imgErr.message);
       }
 
+      // Ảnh chung từ CustomerOrderImage (order_item_id = null)
+      const itemSpecificInspectionUrls = new Set();
+      orderImageRecords.forEach((i) => {
+        const imgType = getRecordImageType(i);
+        if (i.order_item_id) {
+          if (isInspectionType(imgType) && i.image_url) {
+            itemSpecificInspectionUrls.add(String(i.image_url).trim());
+          }
+          return;
+        }
+        if (isDesignType(imgType)) {
+          addUniqueUrl(generalDesignImages, i.image_url);
+        } else if (isInspectionType(imgType)) {
+          addUniqueUrl(generalInspectionImages, i.image_url);
+        }
+      });
+
       // 1. Tải chi tiết đơn hàng (hồ sơ thiết kế gốc từ order_request_image, contract, item images)
       try {
         const orderRaw = await findOrderById(po.order_id);
@@ -339,30 +367,23 @@ async function getProductionOrderDetail(req, res, next) {
           if (Array.isArray(orderDetail.images)) {
             orderDetail.images.forEach((img) => {
               const url = typeof img === 'string' ? img : (img.imageUrl || img.image_url);
-              if (url && !generalDesignImages.includes(url)) generalDesignImages.push(url);
+              addUniqueUrl(generalDesignImages, url);
             });
           }
-          // Ảnh nghiệm thu chung từ orderDetail (nếu có)
+          // Ảnh nghiệm thu chung từ orderDetail (gồm fallback từ note hoặc ảnh chung không gắn riêng item)
           if (Array.isArray(orderDetail.inspectionImages)) {
-            orderDetail.inspectionImages.forEach((url) => {
-              if (url && !generalInspectionImages.includes(url)) generalInspectionImages.push(url);
+            orderDetail.inspectionImages.forEach((img) => {
+              const url = typeof img === 'string' ? img : (img?.imageUrl || img?.image_url);
+              const trimmed = typeof url === 'string' ? url.trim() : '';
+              if (trimmed && !itemSpecificInspectionUrls.has(trimmed)) {
+                addUniqueUrl(generalInspectionImages, trimmed);
+              }
             });
           }
         }
       } catch (ordErr) {
         console.warn('[productionOrderController.getProductionOrderDetail] Không thể tải orderDetail:', ordErr.message);
       }
-
-      // Ảnh chung từ CustomerOrderImage (order_item_id = null)
-      orderImageRecords.forEach((i) => {
-        if (!i.order_item_id) {
-          if (i.image_type === 'DESIGN' && !generalDesignImages.includes(i.image_url)) {
-            generalDesignImages.push(i.image_url);
-          } else if (i.image_type === 'INSPECTION' && !generalInspectionImages.includes(i.image_url)) {
-            generalInspectionImages.push(i.image_url);
-          }
-        }
-      });
     }
 
     // 2. Gắn ảnh thiết kế và ảnh nghiệm thu riêng cho TỪNG sản phẩm
@@ -376,13 +397,13 @@ async function getProductionOrderDetail(req, res, next) {
 
       // Ảnh từ đơn hàng gốc (order_request_item images)
       if (matchedOrderItem) {
-        if (matchedOrderItem.imageUrl && !itemDesignImages.includes(matchedOrderItem.imageUrl)) {
-          itemDesignImages.push(matchedOrderItem.imageUrl);
+        if (matchedOrderItem.imageUrl) {
+          addUniqueUrl(itemDesignImages, matchedOrderItem.imageUrl);
         }
         if (Array.isArray(matchedOrderItem.images)) {
           matchedOrderItem.images.forEach((img) => {
             const url = typeof img === 'string' ? img : (img.imageUrl || img.image_url);
-            if (url && !itemDesignImages.includes(url)) itemDesignImages.push(url);
+            addUniqueUrl(itemDesignImages, url);
           });
         }
       }
@@ -390,17 +411,18 @@ async function getProductionOrderDetail(req, res, next) {
       // Ảnh riêng từ bảng CustomerOrderImage gắn với order_item_id này
       orderImageRecords.forEach((i) => {
         if (i.order_item_id && Number(i.order_item_id) === Number(it.order_item_id)) {
-          if (i.image_type === 'DESIGN' && !itemDesignImages.includes(i.image_url)) {
-            itemDesignImages.push(i.image_url);
-          } else if (i.image_type === 'INSPECTION' && !itemInspectionImages.includes(i.image_url)) {
-            itemInspectionImages.push(i.image_url);
+          const imgType = getRecordImageType(i);
+          if (isDesignType(imgType)) {
+            addUniqueUrl(itemDesignImages, i.image_url);
+          } else if (isInspectionType(imgType)) {
+            addUniqueUrl(itemInspectionImages, i.image_url);
           }
         }
       });
 
       // Gom vào danh sách tổng
-      itemDesignImages.forEach((u) => { if (!allDesignImages.includes(u)) allDesignImages.push(u); });
-      itemInspectionImages.forEach((u) => { if (!allInspectionImages.includes(u)) allInspectionImages.push(u); });
+      itemDesignImages.forEach((u) => addUniqueUrl(allDesignImages, u));
+      itemInspectionImages.forEach((u) => addUniqueUrl(allInspectionImages, u));
 
       return {
         ...it,
@@ -415,8 +437,8 @@ async function getProductionOrderDetail(req, res, next) {
     });
 
     // Tổng hợp tất cả ảnh (cả riêng và chung) để tương thích ngược
-    generalDesignImages.forEach((u) => { if (!allDesignImages.includes(u)) allDesignImages.push(u); });
-    generalInspectionImages.forEach((u) => { if (!allInspectionImages.includes(u)) allInspectionImages.push(u); });
+    generalDesignImages.forEach((u) => addUniqueUrl(allDesignImages, u));
+    generalInspectionImages.forEach((u) => addUniqueUrl(allInspectionImages, u));
 
     const dataPayload = {
       ...poDto,
@@ -425,6 +447,7 @@ async function getProductionOrderDetail(req, res, next) {
       generalInspectionImages,
       designImages: allDesignImages,
       inspectionImages: allInspectionImages,
+      inspectionNote: orderDetail?.inspectionNote || null,
       orderStatus: orderDetail?.status || po.customerOrder?.status || null,
       order_status: orderDetail?.status || po.customerOrder?.status || null,
       orderId: po.order_id,

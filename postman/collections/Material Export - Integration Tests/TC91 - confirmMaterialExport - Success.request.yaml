@@ -1,6 +1,0 @@
-$kind: http-request
-url: "{{baseUrl}}/api/material-exports/{{exportId}}/confirm"
-method: POST
-headers:
-  Authorization: Bearer {{accessToken}}
-order: 16000
