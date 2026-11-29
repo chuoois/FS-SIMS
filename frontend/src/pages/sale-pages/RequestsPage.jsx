@@ -191,11 +191,12 @@ function RequestDetailModal({ requestId, onClose, onEdit }) {
                 </div>
               )}
 
-              {/* Thông báo nếu đã từ chối */}
-              {detail.status === 'REJECTED' && detail.rejectReason && (
+              {/* Thông báo nếu đã từ chối hoặc đã hủy */}
+              {(detail.status === 'REJECTED' || detail.status === 'CANCELLED') && detail.rejectReason && (
                 <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-4 space-y-1 text-xs text-rose-800">
                   <p className="font-bold flex items-center gap-1.5 text-rose-900">
-                    <XCircle className="h-4 w-4 text-rose-600" /> Lý do từ chối yêu cầu:
+                    <XCircle className="h-4 w-4 text-rose-600" />
+                    {detail.status === 'CANCELLED' ? 'Lý do hủy yêu cầu:' : 'Lý do từ chối yêu cầu:'}
                   </p>
                   <p className="italic pl-5">{detail.rejectReason}</p>
                 </div>

@@ -1,3 +1,10 @@
+// =========================================================
+// productManagerController.js
+// Controller Quản lý Sản phẩm (Kho thành phẩm) dành cho Chủ xưởng (Owner)
+// Tuân thủ đúng kiến trúc MVC chuẩn và response format chuẩn của dự án (AGENTS.md & CONVENTIONS.md):
+// - Thành công: dùng buildSuccessResponse({ status, message, data, meta, req })
+// - Thất bại: throw ApiError(status, detail) và chuyển qua next(err) cho errorHandler
+// =========================================================
 
 const {
   findProductById,
@@ -25,131 +32,135 @@ const {
 } = require('../utils/productValidator');
 
 const { deleteImage, getPublicIdFromUrl } = require('../services/cloudinaryService');
+const { ApiError } = require('../utils/ApiError');
+const { buildSuccessResponse } = require('../utils/successResponse');
+
+function getErrorForNext(error, detail) {
+  if (error instanceof ApiError) return error;
+
+  if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) {
+    return new ApiError(error.statusCode, error.message);
+  }
+
+  const apiError = new ApiError(500, detail);
+  apiError.cause = error;
+  return apiError;
+}
 
 /**
- * GET /api/products
+ * GET /api/product-manager
  * Lấy danh sách sản phẩm (tìm kiếm, lọc theo danh mục, phòng, chất liệu, màu sắc, tồn kho, phân trang)
  */
-async function getProducts(req, res) {
+async function getProducts(req, res, next) {
   try {
     const params = validateProductQueryParams(req.query);
     const result = await getProductsWithPagination(params);
 
-    return res.status(200).json({
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
       message: 'Lấy danh sách sản phẩm thành công',
       data: (result.products || []).map(toProductDTO),
-      pagination: {
-        totalItems: result.totalItems,
+      meta: {
+        page: result.currentPage,
+        limit: result.itemsPerPage,
+        total: result.totalItems,
         totalPages: result.totalPages,
-        currentPage: result.currentPage,
-        itemsPerPage: result.itemsPerPage,
       },
-    });
+      req,
+    }));
   } catch (error) {
-    console.error('[productController.getProducts]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi lấy danh sách sản phẩm',
-      error: error.message,
-    });
+    return next(getErrorForNext(error, 'Lỗi máy chủ khi lấy danh sách sản phẩm'));
   }
 }
 
 /**
- * GET /api/products/metadata
+ * GET /api/product-manager/metadata
  * Lấy metadata danh mục, phòng, chất liệu, màu sắc phục vụ form tạo/sửa
  */
-async function getProductMetadata(req, res) {
+async function getProductMetadata(req, res, next) {
   try {
     const metadata = await getProductMetadataModel();
-    return res.status(200).json({
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
       message: 'Lấy thông tin danh mục thành công',
       data: metadata,
-    });
+      req,
+    }));
   } catch (error) {
-    console.error('[productController.getProductMetadata]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi lấy metadata sản phẩm',
-      error: error.message,
-    });
+    return next(getErrorForNext(error, 'Lỗi máy chủ khi lấy metadata sản phẩm'));
   }
 }
 
 /**
- * GET /api/products/stock-summary
+ * GET /api/product-manager/stock-summary
  * Xem tổng quan tồn kho sản phẩm
  */
-async function getProductStockSummary(req, res) {
+async function getProductStockSummary(req, res, next) {
   try {
     const summary = await getProductStockSummaryModel();
-    return res.status(200).json({
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
       message: 'Lấy thống kê tồn kho sản phẩm thành công',
       data: summary,
-    });
+      req,
+    }));
   } catch (error) {
-    console.error('[productController.getProductStockSummary]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi lấy thống kê tồn kho sản phẩm',
-      error: error.message,
-    });
+    return next(getErrorForNext(error, 'Lỗi máy chủ khi lấy thống kê tồn kho sản phẩm'));
   }
 }
 
 /**
- * GET /api/products/next-code
+ * GET /api/product-manager/next-code
  * Lấy mã sản phẩm tự sinh tiếp theo
  */
-async function getNextProductCode(req, res) {
+async function getNextProductCode(req, res, next) {
   try {
     const nextCode = await generateNextProductCode();
-    return res.status(200).json({
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
       message: 'Lấy mã sản phẩm tiếp theo thành công',
       data: { nextCode },
-    });
+      req,
+    }));
   } catch (error) {
-    console.error('[productController.getNextProductCode]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi sinh mã sản phẩm',
-      error: error.message,
-    });
+    return next(getErrorForNext(error, 'Lỗi máy chủ khi sinh mã sản phẩm'));
   }
 }
 
 /**
- * GET /api/products/:id
- * Xem chi tiết 1 sản phẩm
+ * GET /api/product-manager/:id
+ * Xem chi tiết 1 sản phẩm kèm thống kê sử dụng
  */
-async function getProductById(req, res) {
+async function getProductById(req, res, next) {
   try {
     const productId = req.params.id;
     const product = await findProductById(productId);
 
     if (!product) {
-      return res.status(404).json({
-        message: 'Không tìm thấy sản phẩm yêu cầu',
-      });
+      throw new ApiError(404, 'Không tìm thấy sản phẩm yêu cầu');
     }
 
     const usage = await countProductUsage(productId);
 
-    return res.status(200).json({
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
       message: 'Lấy chi tiết sản phẩm thành công',
-      data: toProductDTO(product),
-      usage,
-    });
+      data: {
+        ...toProductDTO(product),
+        usage,
+      },
+      req,
+    }));
   } catch (error) {
-    console.error('[productController.getProductById]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi lấy chi tiết sản phẩm',
-      error: error.message,
-    });
+    return next(getErrorForNext(error, 'Lỗi máy chủ khi lấy chi tiết sản phẩm'));
   }
 }
 
 /**
- * POST /api/products
+ * POST /api/product-manager
  * Thêm mới sản phẩm (hỗ trợ upload 1 ảnh lên Cloudinary)
  */
-async function createProduct(req, res) {
+async function createProduct(req, res, next) {
   try {
     // Nếu có file upload từ multer-cloudinary
     const imageUrl = req.file ? (req.file.path || req.file.secure_url) : (req.body.image_url || null);
@@ -184,9 +195,7 @@ async function createProduct(req, res) {
         const publicId = getPublicIdFromUrl(imageUrl);
         await deleteImage(publicId).catch(() => null);
       }
-      return res.status(400).json({
-        message: validation.error,
-      });
+      throw new ApiError(400, validation.error);
     }
 
     let productData = { ...validation.value };
@@ -202,9 +211,7 @@ async function createProduct(req, res) {
           const publicId = getPublicIdFromUrl(imageUrl);
           await deleteImage(publicId).catch(() => null);
         }
-        return res.status(409).json({
-          message: `Mã sản phẩm "${productData.product_code}" đã tồn tại trên hệ thống`,
-        });
+        throw new ApiError(409, `Mã sản phẩm "${productData.product_code}" đã tồn tại trên hệ thống`);
       }
     }
 
@@ -217,28 +224,26 @@ async function createProduct(req, res) {
     }
     const createdWithAssociations = await findProductById(newProduct.product_id);
 
-    return res.status(201).json({
+    return res.status(201).json(buildSuccessResponse({
+      status: 201,
       message: 'Thêm mới sản phẩm thành công',
       data: toProductDTO(createdWithAssociations || newProduct),
-    });
+      req,
+    }));
   } catch (error) {
-    console.error('[productController.createProduct]', error);
     if (req.file) {
       const publicId = getPublicIdFromUrl(req.file.path || req.file.secure_url);
       await deleteImage(publicId).catch(() => null);
     }
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi thêm sản phẩm',
-      error: error.message,
-    });
+    return next(getErrorForNext(error, 'Lỗi máy chủ khi thêm sản phẩm'));
   }
 }
 
 /**
- * PUT /api/products/:id
+ * PUT /api/product-manager/:id
  * Cập nhật thông tin sản phẩm (có thể upload ảnh mới thay thế)
  */
-async function updateProduct(req, res) {
+async function updateProduct(req, res, next) {
   try {
     const productId = req.params.id;
     const currentProduct = await findProductById(productId);
@@ -248,9 +253,7 @@ async function updateProduct(req, res) {
         const publicId = getPublicIdFromUrl(req.file.path || req.file.secure_url);
         await deleteImage(publicId).catch(() => null);
       }
-      return res.status(404).json({
-        message: 'Không tìm thấy sản phẩm cần cập nhật',
-      });
+      throw new ApiError(404, 'Không tìm thấy sản phẩm cần cập nhật');
     }
 
     let imageUrl = currentProduct.image_url;
@@ -291,9 +294,7 @@ async function updateProduct(req, res) {
         const publicId = getPublicIdFromUrl(imageUrl);
         await deleteImage(publicId).catch(() => null);
       }
-      return res.status(400).json({
-        message: validation.error,
-      });
+      throw new ApiError(400, validation.error);
     }
 
     const updateData = {
@@ -308,9 +309,7 @@ async function updateProduct(req, res) {
         const publicId = getPublicIdFromUrl(imageUrl);
         await deleteImage(publicId).catch(() => null);
       }
-      return res.status(400).json({
-        message: `Số lượng tồn kho (${updateData.stock_quantity}) không được nhỏ hơn số lượng đang giữ chỗ (${holdQty}).`,
-      });
+      throw new ApiError(400, `Số lượng tồn kho (${updateData.stock_quantity}) không được nhỏ hơn số lượng đang giữ chỗ (${holdQty}).`);
     }
 
     await updateProductModel(productId, updateData);
@@ -327,53 +326,43 @@ async function updateProduct(req, res) {
 
     const updated = await findProductById(productId);
 
-    return res.status(200).json({
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
       message: 'Cập nhật thông tin sản phẩm thành công',
       data: toProductDTO(updated),
-    });
+      req,
+    }));
   } catch (error) {
-    console.error('[productController.updateProduct]', error);
     if (req.file) {
       const publicId = getPublicIdFromUrl(req.file.path || req.file.secure_url);
       await deleteImage(publicId).catch(() => null);
     }
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi cập nhật sản phẩm',
-      error: error.message,
-    });
+    return next(getErrorForNext(error, 'Lỗi máy chủ khi cập nhật sản phẩm'));
   }
 }
 
 /**
- * DELETE /api/products/:id
+ * DELETE /api/product-manager/:id
  * Xóa sản phẩm (chỉ cho phép khi sản phẩm chưa được sử dụng trong đơn hàng, hợp đồng, giỏ hàng...)
  */
-async function deleteProduct(req, res) {
+async function deleteProduct(req, res, next) {
   try {
     const productId = req.params.id;
     const currentProduct = await findProductById(productId);
 
     if (!currentProduct) {
-      return res.status(404).json({
-        message: 'Không tìm thấy sản phẩm cần xóa',
-      });
+      throw new ApiError(404, 'Không tìm thấy sản phẩm cần xóa');
     }
 
     const holdQty = Number(currentProduct.hold_quantity || 0);
     if (holdQty > 0) {
-      return res.status(400).json({
-        message: `Không thể xóa sản phẩm do đang có ${holdQty} sản phẩm đang được giữ chỗ trong các đơn hàng hoặc hợp đồng. Bạn có thể chuyển trạng thái sang "Ngừng kinh doanh" (INACTIVE).`,
-      });
+      throw new ApiError(400, `Không thể xóa sản phẩm do đang có ${holdQty} sản phẩm đang được giữ chỗ trong các đơn hàng hoặc hợp đồng. Bạn có thể chuyển trạng thái sang "Ngừng kinh doanh" (INACTIVE).`);
     }
 
     // Kiểm tra ràng buộc sử dụng
     const usage = await countProductUsage(productId);
     if (usage.totalUsage > 0) {
-      return res.status(400).json({
-        message:
-          'Không thể xóa sản phẩm do đã có đơn hàng, hợp đồng hoặc giao dịch liên quan. Bạn có thể chuyển trạng thái sang "Ngừng kinh doanh" (INACTIVE).',
-        usage,
-      });
+      throw new ApiError(400, 'Không thể xóa sản phẩm do đã có đơn hàng, hợp đồng hoặc giao dịch liên quan. Bạn có thể chuyển trạng thái sang "Ngừng kinh doanh" (INACTIVE).');
     }
 
     // Xóa ảnh trên Cloudinary nếu có
@@ -384,71 +373,66 @@ async function deleteProduct(req, res) {
 
     await deleteProductModel(productId);
 
-    return res.status(200).json({
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
       message: 'Xóa sản phẩm thành công',
-    });
+      data: null,
+      req,
+    }));
   } catch (error) {
-    console.error('[productController.deleteProduct]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi xóa sản phẩm',
-      error: error.message,
-    });
+    return next(getErrorForNext(error, 'Lỗi máy chủ khi xóa sản phẩm'));
   }
 }
 
 /**
- * POST /api/products/materials
+ * POST /api/product-manager/materials
  * Thêm mới chất liệu
  */
-async function createProductMaterial(req, res) {
+async function createProductMaterial(req, res, next) {
   try {
     const validation = validateCreateMaterialInput(req.body);
     if (!validation.isValid) {
-      return res.status(400).json({ message: validation.error });
+      throw new ApiError(400, validation.error);
     }
     const createby = req.user?.email || 'SYSTEM';
     const material = await createProductMaterialModel({
       ...validation.value,
       createby,
     });
-    return res.status(201).json({
+    return res.status(201).json(buildSuccessResponse({
+      status: 201,
       message: 'Thêm mới chất liệu thành công',
       data: material,
-    });
+      req,
+    }));
   } catch (error) {
-    console.error('[productController.createProductMaterial]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi tạo chất liệu mới',
-      error: error.message,
-    });
+    return next(getErrorForNext(error, 'Lỗi máy chủ khi tạo chất liệu mới'));
   }
 }
 
 /**
- * POST /api/products/colors
+ * POST /api/product-manager/colors
  * Thêm mới màu sắc
  */
-async function createProductColor(req, res) {
+async function createProductColor(req, res, next) {
   try {
     const validation = validateCreateColorInput(req.body);
     if (!validation.isValid) {
-      return res.status(400).json({ message: validation.error });
+      throw new ApiError(400, validation.error);
     }
     const createby = req.user?.email || 'SYSTEM';
     const color = await createProductColorModel({
       ...validation.value,
       createby,
     });
-    return res.status(201).json({
+    return res.status(201).json(buildSuccessResponse({
+      status: 201,
       message: 'Thêm mới màu sắc thành công',
       data: color,
-    });
+      req,
+    }));
   } catch (error) {
-    console.error('[productController.createProductColor]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi tạo màu sắc mới',
-      error: error.message,
-    });
+    return next(getErrorForNext(error, 'Lỗi máy chủ khi tạo màu sắc mới'));
   }
 }
 

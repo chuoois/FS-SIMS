@@ -12,7 +12,7 @@ import api from './api';
  */
 export async function getSuppliers(params = {}) {
   const response = await api.get('/suppliers', { params });
-  return response.data; // { message, data: suppliers, pagination }
+  return response.data; // { status, message, data, meta }
 }
 
 /**
@@ -20,7 +20,7 @@ export async function getSuppliers(params = {}) {
  */
 export async function getActiveSuppliers() {
   const response = await api.get('/suppliers/active');
-  return response.data; // { message, suppliers }
+  return response.data; // { status, message, data }
 }
 
 /**
@@ -28,7 +28,7 @@ export async function getActiveSuppliers() {
  */
 export async function getNextSupplierCode() {
   const response = await api.get('/suppliers/next-code');
-  return response.data; // { message, nextCode }
+  return response.data; // { status, message, data: { nextCode } }
 }
 
 /**
@@ -37,7 +37,7 @@ export async function getNextSupplierCode() {
  */
 export async function getSupplierDetail(id) {
   const response = await api.get(`/suppliers/${id}`);
-  return response.data; // { message, supplier }
+  return response.data; // { status, message, data }
 }
 
 /**
@@ -46,7 +46,7 @@ export async function getSupplierDetail(id) {
  */
 export async function createSupplier(data) {
   const response = await api.post('/suppliers', data);
-  return response.data; // { message, supplier }
+  return response.data; // { status, message, data }
 }
 
 /**
@@ -56,7 +56,7 @@ export async function createSupplier(data) {
  */
 export async function updateSupplier(id, data) {
   const response = await api.put(`/suppliers/${id}`, data);
-  return response.data; // { message, supplier }
+  return response.data; // { status, message, data }
 }
 
 /**
@@ -65,5 +65,5 @@ export async function updateSupplier(id, data) {
  */
 export async function deleteSupplier(id) {
   const response = await api.delete(`/suppliers/${id}`);
-  return response.data; // { message }
+  return response.data; // { status, message, data: null }
 }

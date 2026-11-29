@@ -26,6 +26,8 @@ const {
   generateNextSupplierCode,
 } = require('../src/models/SupplierModel');
 
+const { ApiError } = require('../src/utils/ApiError');
+
 const {
   getSuppliers,
   getActiveSuppliers,
@@ -52,13 +54,29 @@ function createRequest(overrides = {}) {
     params: {},
     query: {},
     body: {},
+    originalUrl: '/api/suppliers',
+    traceId: 'trace-test-123',
     ...overrides,
   };
 }
 
+function expectApiError(next, statusCode, detail) {
+  expect(next).toHaveBeenCalledTimes(1);
+  const error = next.mock.calls[0][0];
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error.statusCode).toBe(statusCode);
+  if (typeof detail === 'string') {
+    expect(error.detail).toBe(detail);
+  } else if (detail instanceof RegExp) {
+    expect(error.detail).toMatch(detail);
+  } else if (typeof detail === 'object' && detail !== null) {
+    expect(error.detail).toEqual(expect.stringContaining(detail.toString()));
+  }
+}
+
 describe('supplierController', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
   });
 
   describe('getSuppliers', () => {
@@ -81,17 +99,31 @@ describe('supplierController', () => {
 
       const req = createRequest({ query: { page: 1, limit: 10 } });
       const res = createResponse();
+      const next = jest.fn();
 
-      await getSuppliers(req, res);
+      await getSuppliers(req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
+          status: 200,
           message: 'Lấy danh sách nhà cung cấp thành công',
           data: expect.any(Array),
-          pagination: expect.objectContaining({ totalItems: 1 }),
-        }),
+          meta: expect.objectContaining({ total: 1, page: 1, limit: 10 }),
+        })
       );
+    });
+
+    it('calls next with ApiError when model throws error', async () => {
+      getSuppliersWithPagination.mockRejectedValue(new Error('DB Error'));
+
+      const req = createRequest();
+      const res = createResponse();
+      const next = jest.fn();
+
+      await getSuppliers(req, res, next);
+
+      expectApiError(next, 500, 'Lỗi máy chủ khi lấy danh sách nhà cung cấp');
     });
   });
 
@@ -103,44 +135,54 @@ describe('supplierController', () => {
 
       const req = createRequest();
       const res = createResponse();
+      const next = jest.fn();
 
-      await getActiveSuppliers(req, res);
+      await getActiveSuppliers(req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
+          status: 200,
           message: 'Lấy danh sách nhà cung cấp khả dụng thành công',
-          suppliers: expect.any(Array),
-        }),
+          data: expect.any(Array),
+        })
       );
+    });
+
+    it('calls next with ApiError when model throws error', async () => {
+      getActiveSuppliersModel.mockRejectedValue(new Error('DB connection failed'));
+
+      const req = createRequest();
+      const res = createResponse();
+      const next = jest.fn();
+
+      await getActiveSuppliers(req, res, next);
+
+      expectApiError(next, 500, 'Lỗi máy chủ khi lấy danh sách nhà cung cấp khả dụng');
     });
   });
 
   describe('getSupplierById', () => {
-    it('returns 400 when id is invalid', async () => {
+    it('calls next with 400 when id is invalid', async () => {
       const req = createRequest({ params: { id: 'invalid' } });
       const res = createResponse();
+      const next = jest.fn();
 
-      await getSupplierById(req, res);
+      await getSupplierById(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'ID nhà cung cấp không hợp lệ' }),
-      );
+      expectApiError(next, 400, 'ID nhà cung cấp không hợp lệ');
     });
 
-    it('returns 404 when supplier is not found', async () => {
+    it('calls next with 404 when supplier is not found', async () => {
       getSupplierWithReceiptHistory.mockResolvedValue(null);
 
       const req = createRequest({ params: { id: '999' } });
       const res = createResponse();
+      const next = jest.fn();
 
-      await getSupplierById(req, res);
+      await getSupplierById(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'Không tìm thấy thông tin nhà cung cấp' }),
-      );
+      expectApiError(next, 404, 'Không tìm thấy thông tin nhà cung cấp');
     });
 
     it('returns supplier details and receipt history on valid id', async () => {
@@ -165,20 +207,34 @@ describe('supplierController', () => {
 
       const req = createRequest({ params: { id: '1' } });
       const res = createResponse();
+      const next = jest.fn();
 
-      await getSupplierById(req, res);
+      await getSupplierById(req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
+          status: 200,
           message: 'Lấy thông tin chi tiết nhà cung cấp thành công',
-          supplier: expect.objectContaining({
+          data: expect.objectContaining({
             supplier_id: 1,
             supplier_name: 'Gỗ Đức Thành',
             totalReceipts: 1,
           }),
-        }),
+        })
       );
+    });
+
+    it('calls next with ApiError when model throws error', async () => {
+      getSupplierWithReceiptHistory.mockRejectedValue(new Error('DB Error'));
+
+      const req = createRequest({ params: { id: '1' } });
+      const res = createResponse();
+      const next = jest.fn();
+
+      await getSupplierById(req, res, next);
+
+      expectApiError(next, 500, 'Lỗi máy chủ khi lấy thông tin nhà cung cấp');
     });
   });
 
@@ -188,52 +244,61 @@ describe('supplierController', () => {
 
       const req = createRequest();
       const res = createResponse();
+      const next = jest.fn();
 
-      await getNextSupplierCode(req, res);
+      await getNextSupplierCode(req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
+          status: 200,
           message: 'Lấy mã nhà cung cấp tiếp theo thành công',
-          nextCode: 'NCC005',
-        }),
+          data: { nextCode: 'NCC005' },
+        })
       );
+    });
+
+    it('calls next with ApiError when model throws error', async () => {
+      generateNextSupplierCode.mockRejectedValue(new Error('Generator error'));
+
+      const req = createRequest();
+      const res = createResponse();
+      const next = jest.fn();
+
+      await getNextSupplierCode(req, res, next);
+
+      expectApiError(next, 500, 'Lỗi máy chủ khi tạo mã nhà cung cấp');
     });
   });
 
   describe('createSupplier', () => {
-    it('returns 400 when supplier_name is missing', async () => {
+    it('calls next with 400 when supplier_name is missing', async () => {
       const req = createRequest({ body: { supplier_name: '' } });
       const res = createResponse();
+      const next = jest.fn();
 
-      await createSupplier(req, res);
+      await createSupplier(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'Tên nhà cung cấp là bắt buộc' }),
-      );
+      expectApiError(next, 400, 'Tên nhà cung cấp là bắt buộc');
     });
 
-    it('returns 409 when supplier_code already exists', async () => {
+    it('calls next with 409 when supplier_code already exists', async () => {
       findSupplierByCode.mockResolvedValue({ supplier_id: 1, supplier_code: 'NCC001' });
 
       const req = createRequest({
         body: { supplier_code: 'NCC001', supplier_name: 'Nhà Cung Cấp Trùng' },
       });
       const res = createResponse();
+      const next = jest.fn();
 
-      await createSupplier(req, res);
+      await createSupplier(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(409);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: "Mã nhà cung cấp 'NCC001' đã tồn tại trên hệ thống",
-        }),
-      );
+      expectApiError(next, 409, "Mã nhà cung cấp 'NCC001' đã tồn tại trên hệ thống");
     });
 
-    it('returns 409 when phone_number already exists', async () => {
+    it('calls next with 409 when phone_number already exists', async () => {
       findSupplierByCode.mockResolvedValue(null);
+      generateNextSupplierCode.mockResolvedValue('NCC001');
       findSupplierByPhone.mockResolvedValue({
         supplier_id: 1,
         supplier_code: 'NCC001',
@@ -244,15 +309,15 @@ describe('supplierController', () => {
         body: { supplier_name: 'NCC Trùng SĐT', phone_number: '0901234567' },
       });
       const res = createResponse();
+      const next = jest.fn();
 
-      await createSupplier(req, res);
+      await createSupplier(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(409);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringContaining("Số điện thoại '0901234567' đã được đăng ký bởi nhà cung cấp 'Gỗ Đức Thành'"),
-        }),
-      );
+      expect(next).toHaveBeenCalledTimes(1);
+      const err = next.mock.calls[0][0];
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err.statusCode).toBe(409);
+      expect(err.detail).toContain("Số điện thoại '0901234567' đã được đăng ký bởi nhà cung cấp 'Gỗ Đức Thành'");
       expect(createSupplierModel).not.toHaveBeenCalled();
     });
 
@@ -270,38 +335,78 @@ describe('supplierController', () => {
         body: { supplier_name: 'Công ty Gỗ Nam Định' },
       });
       const res = createResponse();
+      const next = jest.fn();
 
-      await createSupplier(req, res);
+      await createSupplier(req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: 'Tên nhà cung cấp mới thành công'.replace('Tên', 'Tạo'),
-          supplier: expect.objectContaining({ supplier_id: 2 }),
-        }),
+          status: 201,
+          message: 'Tạo nhà cung cấp mới thành công',
+          data: expect.objectContaining({ supplier_id: 2 }),
+        })
       );
+    });
+
+    it('calls next with ApiError when creation fails in model', async () => {
+      findSupplierByCode.mockResolvedValue(null);
+      generateNextSupplierCode.mockResolvedValue('NCC002');
+      createSupplierModel.mockRejectedValue(new Error('Insert error'));
+
+      const req = createRequest({
+        body: { supplier_name: 'Công ty Gỗ Nam Định' },
+      });
+      const res = createResponse();
+      const next = jest.fn();
+
+      await createSupplier(req, res, next);
+
+      expectApiError(next, 500, 'Lỗi máy chủ khi tạo nhà cung cấp');
     });
   });
 
   describe('updateSupplier', () => {
-    it('returns 400 when client tries to change supplier_code', async () => {
+    it('calls next with 400 when id is invalid', async () => {
+      const req = createRequest({
+        params: { id: 'not-a-number' },
+        body: { supplier_name: 'Tên mới' },
+      });
+      const res = createResponse();
+      const next = jest.fn();
+
+      await updateSupplier(req, res, next);
+
+      expectApiError(next, 400, 'ID nhà cung cấp không hợp lệ');
+    });
+
+    it('calls next with 400 when client tries to change supplier_code', async () => {
       const req = createRequest({
         params: { id: '1' },
         body: { supplier_code: 'NCC999' },
       });
       const res = createResponse();
+      const next = jest.fn();
 
-      await updateSupplier(req, res);
+      await updateSupplier(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Không được phép thay đổi mã nhà cung cấp (supplier_code)',
-        }),
-      );
+      expectApiError(next, 400, 'Không được phép thay đổi mã nhà cung cấp (supplier_code)');
     });
 
-    it('returns 404 when supplier to update is not found', async () => {
+    it('calls next with 400 when supplier_name is empty string', async () => {
+      const req = createRequest({
+        params: { id: '1' },
+        body: { supplier_name: '   ' },
+      });
+      const res = createResponse();
+      const next = jest.fn();
+
+      await updateSupplier(req, res, next);
+
+      expectApiError(next, 400, 'Tên nhà cung cấp không được để trống');
+    });
+
+    it('calls next with 404 when supplier to update is not found', async () => {
       findSupplierById.mockResolvedValue(null);
 
       const req = createRequest({
@@ -309,13 +414,14 @@ describe('supplierController', () => {
         body: { supplier_name: 'Tên mới' },
       });
       const res = createResponse();
+      const next = jest.fn();
 
-      await updateSupplier(req, res);
+      await updateSupplier(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(404);
+      expectApiError(next, 404, 'Không tìm thấy thông tin nhà cung cấp');
     });
 
-    it('returns 409 when updated phone_number already belongs to another supplier', async () => {
+    it('calls next with 409 when updated phone_number already belongs to another supplier', async () => {
       findSupplierById.mockResolvedValue({ supplier_id: 2, supplier_name: 'Công ty Hiện Tại' });
       findSupplierByPhone.mockResolvedValue({
         supplier_id: 1,
@@ -328,15 +434,15 @@ describe('supplierController', () => {
         body: { phone_number: '0901234567' },
       });
       const res = createResponse();
+      const next = jest.fn();
 
-      await updateSupplier(req, res);
+      await updateSupplier(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(409);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringContaining("Số điện thoại '0901234567' đã được đăng ký bởi nhà cung cấp 'Gỗ Đức Thành'"),
-        }),
-      );
+      expect(next).toHaveBeenCalledTimes(1);
+      const err = next.mock.calls[0][0];
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err.statusCode).toBe(409);
+      expect(err.detail).toContain("Số điện thoại '0901234567' đã được đăng ký bởi nhà cung cấp 'Gỗ Đức Thành'");
       expect(updateSupplierModel).not.toHaveBeenCalled();
     });
 
@@ -354,36 +460,77 @@ describe('supplierController', () => {
         body: { supplier_name: 'Tên đã cập nhật' },
       });
       const res = createResponse();
+      const next = jest.fn();
 
-      await updateSupplier(req, res);
+      await updateSupplier(req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
+          status: 200,
           message: 'Cập nhật thông tin nhà cung cấp thành công',
-          supplier: expect.objectContaining({ supplier_name: 'Tên đã cập nhật' }),
-        }),
+          data: expect.objectContaining({ supplier_name: 'Tên đã cập nhật' }),
+        })
       );
+    });
+
+    it('calls next with ApiError when update model fails', async () => {
+      findSupplierById.mockResolvedValue({ supplier_id: 1, supplier_name: 'Tên cũ' });
+      updateSupplierModel.mockRejectedValue(new Error('DB error on update'));
+
+      const req = createRequest({
+        params: { id: '1' },
+        body: { supplier_name: 'Tên đã cập nhật' },
+      });
+      const res = createResponse();
+      const next = jest.fn();
+
+      await updateSupplier(req, res, next);
+
+      expectApiError(next, 500, 'Lỗi máy chủ khi cập nhật nhà cung cấp');
     });
   });
 
   describe('deleteSupplier', () => {
-    it('returns 409 when supplier has existing material receipts', async () => {
+    it('calls next with 400 when id is invalid', async () => {
+      const req = createRequest({ params: { id: 'abc' } });
+      const res = createResponse();
+      const next = jest.fn();
+
+      await deleteSupplier(req, res, next);
+
+      expectApiError(next, 400, 'ID nhà cung cấp không hợp lệ');
+    });
+
+    it('calls next with 404 when supplier to delete is not found', async () => {
+      findSupplierById.mockResolvedValue(null);
+
+      const req = createRequest({ params: { id: '99' } });
+      const res = createResponse();
+      const next = jest.fn();
+
+      await deleteSupplier(req, res, next);
+
+      expectApiError(next, 404, 'Không tìm thấy thông tin nhà cung cấp');
+    });
+
+    it('calls next with 409 when supplier has existing material receipts', async () => {
       findSupplierById.mockResolvedValue({ supplier_id: 1, supplier_name: 'Gỗ Sao Mai' });
       countMaterialReceiptsBySupplierId.mockResolvedValue(3);
 
       const req = createRequest({ params: { id: '1' } });
       const res = createResponse();
+      const next = jest.fn();
 
-      await deleteSupplier(req, res);
+      await deleteSupplier(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(409);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          suggestAction: 'INACTIVE',
-          receiptCount: 3,
-        }),
-      );
+      expect(next).toHaveBeenCalledTimes(1);
+      const err = next.mock.calls[0][0];
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err.statusCode).toBe(409);
+      expect(err.detail).toContain("Không thể xóa vì nhà cung cấp 'Gỗ Sao Mai' đã phát sinh 3 phiếu nhập kho");
+      expect(err.suggestAction).toBe('INACTIVE');
+      expect(err.receiptCount).toBe(3);
     });
 
     it('deletes supplier successfully when no receipts exist', async () => {
@@ -393,13 +540,32 @@ describe('supplierController', () => {
 
       const req = createRequest({ params: { id: '1' } });
       const res = createResponse();
+      const next = jest.fn();
 
-      await deleteSupplier(req, res);
+      await deleteSupplier(req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'Xóa nhà cung cấp thành công' }),
+        expect.objectContaining({
+          status: 200,
+          message: 'Xóa nhà cung cấp thành công',
+          data: null,
+        })
       );
+    });
+
+    it('calls next with ApiError when delete model fails', async () => {
+      findSupplierById.mockResolvedValue({ supplier_id: 1, supplier_name: 'Gỗ Mới' });
+      countMaterialReceiptsBySupplierId.mockResolvedValue(0);
+      deleteSupplierModel.mockRejectedValue(new Error('DB delete failure'));
+
+      const req = createRequest({ params: { id: '1' } });
+      const res = createResponse();
+      const next = jest.fn();
+
+      await deleteSupplier(req, res, next);
+
+      expectApiError(next, 500, 'Lỗi máy chủ khi xóa nhà cung cấp');
     });
   });
 });

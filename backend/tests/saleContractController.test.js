@@ -16,6 +16,7 @@ jest.mock('../src/models/ContractModel', () => ({
 
 jest.mock('../src/models/SaleRequestModel', () => ({
   convertRequestToContract: jest.fn(),
+  cancelOrderRequest: jest.fn(),
 }));
 
 jest.mock('../src/models/OrderRequestModel', () => ({
@@ -33,9 +34,11 @@ const {
 
 const {
   convertRequestToContract: convertRequestToContractModel,
+  cancelOrderRequest: cancelOrderRequestModel,
 } = require('../src/models/SaleRequestModel');
 
 const { OrderRequest } = require('../src/models/OrderRequestModel');
+const { ApiError } = require('../src/utils/ApiError');
 
 const {
   createOfflineContract,
@@ -43,6 +46,7 @@ const {
   getContracts,
   getContractById,
   convertRequestToContract,
+  cancelRequest,
 } = require('../src/controllers/saleContractController');
 
 function createResponse() {
@@ -460,6 +464,138 @@ describe('saleContractController', () => {
         })
       );
       expect(convertRequestToContractModel).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('cancelRequest', () => {
+    test('UTCID1 - OWNER cancels a customer request without reason successfully', async () => {
+      const req = createRequest({
+        params: { id: '30' },
+        body: {},
+        user: { sub: 1, email: 'owner@fssims.com', full_name: 'Owner' },
+        originalUrl: '/api/sale-orders/requests/30/cancel',
+        traceId: 'trace-cancel-1',
+      });
+      const res = createResponse();
+      const next = jest.fn();
+      cancelOrderRequestModel.mockResolvedValue({
+        request_id: 30,
+        request_code: 'RQ-20261124-0030',
+        status: 'CANCELLED',
+        items: [],
+        images: [],
+      });
+
+      await cancelRequest(req, res, next);
+
+      expect(cancelOrderRequestModel).toHaveBeenCalledWith(30, {
+        reason: null,
+        cancelledBy: 'owner@fssims.com',
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          message: 'Hủy yêu cầu khách hàng thành công.',
+          data: expect.objectContaining({ requestId: 30, status: 'CANCELLED' }),
+          traceId: 'trace-cancel-1',
+        })
+      );
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('UTCID2 - OWNER cancels a customer request with reason successfully', async () => {
+      const req = createRequest({
+        params: { id: '31' },
+        body: { reason: '  Khách hàng đổi ý  ' },
+        user: { sub: 1, email: 'owner@fssims.com' },
+      });
+      const res = createResponse();
+      const next = jest.fn();
+      cancelOrderRequestModel.mockResolvedValue({
+        request_id: 31,
+        request_code: 'RQ-20261124-0031',
+        status: 'CANCELLED',
+        reject_reason: 'Khách hàng đổi ý',
+        items: [],
+        images: [],
+      });
+
+      await cancelRequest(req, res, next);
+
+      expect(cancelOrderRequestModel).toHaveBeenCalledWith(31, {
+        reason: 'Khách hàng đổi ý',
+        cancelledBy: 'owner@fssims.com',
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            requestId: 31,
+            status: 'CANCELLED',
+            rejectReason: 'Khách hàng đổi ý',
+          }),
+        })
+      );
+    });
+
+    test('UTCID3 - Forwards 400 ApiError when request id is invalid or reason exceeds 500 chars', async () => {
+      const next = jest.fn();
+
+      await cancelRequest(createRequest({ params: { id: 'abc' } }), createResponse(), next);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400, detail: 'Mã yêu cầu không hợp lệ.' });
+
+      next.mockClear();
+      await cancelRequest(
+        createRequest({ params: { id: '30' }, body: { reason: 'x'.repeat(501) } }),
+        createResponse(),
+        next
+      );
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
+      expect(next.mock.calls[0][0]).toMatchObject({
+        statusCode: 400,
+        detail: 'Lý do hủy yêu cầu không được vượt quá 500 ký tự.',
+      });
+      expect(cancelOrderRequestModel).not.toHaveBeenCalled();
+    });
+
+    test('UTCID4 - Forwards 404 / 409 / 500 errors to error middleware', async () => {
+      const next = jest.fn();
+      const notFoundErr = new Error('Không tìm thấy yêu cầu khách hàng.');
+      notFoundErr.statusCode = 404;
+      cancelOrderRequestModel.mockRejectedValueOnce(notFoundErr);
+
+      await cancelRequest(createRequest({ params: { id: '999' } }), createResponse(), next);
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
+      expect(next.mock.calls[0][0]).toMatchObject({
+        statusCode: 404,
+        detail: 'Không tìm thấy yêu cầu khách hàng.',
+      });
+
+      next.mockClear();
+      const conflictErr = new Error('Yêu cầu này đã được hủy trước đó.');
+      conflictErr.statusCode = 409;
+      cancelOrderRequestModel.mockRejectedValueOnce(conflictErr);
+
+      await cancelRequest(createRequest({ params: { id: '30' } }), createResponse(), next);
+      expect(next.mock.calls[0][0]).toMatchObject({
+        statusCode: 409,
+        detail: 'Yêu cầu này đã được hủy trước đó.',
+      });
+
+      next.mockClear();
+      const dbErr = new Error('DB down');
+      cancelOrderRequestModel.mockRejectedValueOnce(dbErr);
+
+      await cancelRequest(createRequest({ params: { id: '30' } }), createResponse(), next);
+      expect(next.mock.calls[0][0]).toMatchObject({
+        statusCode: 500,
+        detail: 'Lỗi máy chủ khi hủy yêu cầu khách hàng.',
+      });
+      expect(next.mock.calls[0][0].cause).toBe(dbErr);
     });
   });
 });

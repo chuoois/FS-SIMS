@@ -13,6 +13,7 @@ const {
   getOwnerRequests,
   getOwnerRequestDetail,
   reviewRequest,
+  cancelOwnerRequest,
   getStaffLeaders,
   assignLeader,
   inspectOrder,
@@ -41,6 +42,7 @@ router.get('/leaders', requireRole('OWNER', 'SALES', 'LEADERSTAFF', 'MANAGER', '
 router.get('/owner/requests', requireRole('OWNER'), getOwnerRequests);
 router.get('/owner/requests/:id', requireRole('OWNER'), getOwnerRequestDetail);
 router.post('/owner/requests/:id/review', requireRole('OWNER'), reviewRequest);
+router.post('/owner/requests/:id/cancel', requireRole('OWNER'), cancelOwnerRequest);
 
 // ── 3. Leader (Tổ trưởng xưởng) xử lý sản xuất ──────────────
 router.get('/leader/orders', requireRole('LEADERSTAFF', 'OWNER'), getLeaderOrders);

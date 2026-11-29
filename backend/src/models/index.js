@@ -135,8 +135,6 @@ ProductionOrderItem.belongsTo(Product, { foreignKey: 'product_id', as: 'producti
 Product.hasMany(ProductionOrderItem, { foreignKey: 'product_id', as: 'productionOrderItemProductIdRecords' });
 ProductionOrderItem.belongsTo(CustomerOrderItem, { foreignKey: 'order_item_id', as: 'productionOrderItemOrderItemId' });
 CustomerOrderItem.hasMany(ProductionOrderItem, { foreignKey: 'order_item_id', as: 'productionOrderItemOrderItemIdRecords' });
-MaterialIssue.belongsTo(ProductionOrder, { foreignKey: 'production_id', as: 'materialIssueProductionId' });
-ProductionOrder.hasMany(MaterialIssue, { foreignKey: 'production_id', as: 'materialIssueProductionIdRecords' });
 MaterialIssue.belongsTo(UserAccount, { foreignKey: 'issued_by', as: 'materialIssueIssuedBy' });
 UserAccount.hasMany(MaterialIssue, { foreignKey: 'issued_by', as: 'materialIssueIssuedByRecords' });
 MaterialIssueItem.belongsTo(MaterialIssue, { foreignKey: 'issue_id', as: 'materialIssueItemIssueId' });

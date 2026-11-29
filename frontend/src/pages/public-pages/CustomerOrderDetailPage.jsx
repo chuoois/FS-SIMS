@@ -263,7 +263,10 @@ export const CustomerOrderDetailPage = () => {
 
             {order.rejectReason && (
               <p className="border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800">
-                <span className="font-semibold">Lý do từ chối:</span> {order.rejectReason}
+                <span className="font-semibold">
+                  {order.status === 'CANCELLED' ? 'Lý do hủy:' : 'Lý do từ chối:'}
+                </span>{' '}
+                {order.rejectReason}
               </p>
             )}
 

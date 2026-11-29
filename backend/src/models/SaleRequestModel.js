@@ -12,6 +12,7 @@ const { OrderRequestImage } = require('./OrderRequestImageModel');
 const { UserAccount } = require('./userAccount.model');
 const { Contract } = require('./ContractModel');
 const { ContractItem } = require('./ContractItemModel');
+const { Product } = require('./ProductModel');
 
 // Setup associations (guard to avoid re-define)
 if (!OrderRequest.associations || !OrderRequest.associations.items) {
@@ -224,6 +225,11 @@ async function convertRequestToContract({
     }
     if (request.status === 'REJECTED') {
       const err = new Error('Yêu cầu đã bị từ chối, không thể chuyển thành hợp đồng.');
+      err.statusCode = 409;
+      throw err;
+    }
+    if (request.status === 'CANCELLED') {
+      const err = new Error('Yêu cầu đã bị hủy, không thể chuyển thành hợp đồng.');
       err.statusCode = 409;
       throw err;
     }
@@ -730,20 +736,141 @@ async function updateSalesOrderRequest(requestId, {
   }
 }
 
+async function cancelOrderRequest(requestId, { reason, cancelledBy } = {}) {
+  const transaction = await sequelize.transaction();
+  try {
+    const request = await OrderRequest.findByPk(requestId, {
+      include: [{ model: OrderRequestItem, as: 'items' }],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!request) {
+      const err = new Error('Không tìm thấy yêu cầu khách hàng.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    if (request.status === 'CANCELLED') {
+      const err = new Error('Yêu cầu này đã được hủy trước đó.');
+      err.statusCode = 409;
+      throw err;
+    }
+    if (request.status === 'REJECTED') {
+      const err = new Error('Không thể hủy yêu cầu đã bị từ chối.');
+      err.statusCode = 409;
+      throw err;
+    }
+    if (request.status === 'CONVERTED') {
+      const err = new Error('Không thể hủy yêu cầu đã chuyển thành hợp đồng đã ký hoặc đơn hàng.');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const linkedContract = await Contract.findOne({
+      where: { request_id: requestId },
+      include: [{ model: ContractItem, as: 'items' }],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (linkedContract) {
+      if (linkedContract.status === 'SIGNED') {
+        const err = new Error('Không thể hủy yêu cầu vì hợp đồng liên kết đã được ký kết.');
+        err.statusCode = 409;
+        throw err;
+      }
+
+      const CustomerOrderModel = sequelize.models?.CustomerOrder;
+      if (CustomerOrderModel && typeof CustomerOrderModel.findOne === 'function') {
+        const linkedOrder = await CustomerOrderModel.findOne({
+          where: { contract_id: linkedContract.contract_id },
+          transaction,
+        });
+        if (linkedOrder) {
+          const err = new Error('Không thể hủy yêu cầu vì đã phát sinh đơn hàng liên kết.');
+          err.statusCode = 409;
+          throw err;
+        }
+      }
+
+      if (linkedContract.status === 'DRAFT') {
+        await linkedContract.update(
+          {
+            status: 'CANCELLED',
+            modifieby: cancelledBy || null,
+          },
+          { transaction }
+        );
+      }
+    }
+
+    // Nhả lại số lượng giữ chỗ (hold_quantity) từ hợp đồng DRAFT (nếu có) hoặc từ các món của yêu cầu
+    const itemsToRelease =
+      linkedContract && Array.isArray(linkedContract.items) && linkedContract.items.length > 0
+        ? linkedContract.items
+        : request.items || [];
+
+    const releaseQtyByProduct = new Map();
+    for (const item of itemsToRelease) {
+      const pid = item.product_id;
+      const qty = Number(item.quantity) || 0;
+      if (pid && qty > 0) {
+        releaseQtyByProduct.set(Number(pid), (releaseQtyByProduct.get(Number(pid)) || 0) + qty);
+      }
+    }
+
+    for (const [productId, qty] of releaseQtyByProduct.entries()) {
+      const prod = await Product.findByPk(productId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (prod && Number(prod.hold_quantity) > 0) {
+        const releaseQty = Math.min(Number(prod.hold_quantity), qty);
+        await prod.decrement('hold_quantity', { by: releaseQty, transaction });
+      }
+    }
+
+    const updateData = {
+      status: 'CANCELLED',
+      modifieby: cancelledBy || null,
+    };
+    if (reason && String(reason).trim()) {
+      updateData.reject_reason = String(reason).trim().slice(0, 500);
+    }
+
+    await request.update(updateData, { transaction });
+    await transaction.commit();
+
+    return findRequestById(requestId);
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
 /**
  * Owner đánh giá / duyệt / chốt thiết kế
  * - action = 'REQUEST_CHANGE': yêu cầu Sales chỉnh sửa lại bản vẽ/thông số
  * - action = 'REJECT': từ chối yêu cầu
+ * - action = 'CANCEL': hủy yêu cầu
  * - action = 'APPROVE': duyệt sơ bộ
  * - action = 'FINALIZE_DESIGN': CHỐT THIẾT KẾ CUỐI CÙNG (Khóa bản vẽ, đủ điều kiện lập hợp đồng)
  */
 async function reviewOrderRequest(requestId, action, { reason, note, reviewedBy } = {}) {
+  if (action === 'CANCEL' || action === 'CANCELLED') {
+    return cancelOrderRequest(requestId, {
+      reason: reason || note,
+      cancelledBy: reviewedBy,
+    });
+  }
+
   const request = await OrderRequest.findByPk(requestId);
   if (!request) {
     throw new Error('Không tìm thấy yêu cầu thiết kế.');
   }
 
-  const validActions = ['REQUEST_CHANGE', 'REJECT', 'APPROVE', 'CONFIRM', 'FINALIZE_DESIGN'];
+  const validActions = ['REQUEST_CHANGE', 'REJECT', 'CANCEL', 'APPROVE', 'CONFIRM', 'FINALIZE_DESIGN'];
   if (!validActions.includes(action)) {
     throw new Error(`Hành động "${action}" không hợp lệ. Các hành động hợp lệ: ${validActions.join(', ')}.`);
   }
@@ -801,6 +928,7 @@ module.exports = {
   getCustomersForSales,
   createSalesOrderRequest,
   updateSalesOrderRequest,
+  cancelOrderRequest,
   reviewOrderRequest,
   updateDesignFile,
   deleteDesignImage,
@@ -827,6 +955,11 @@ async function updateDesignFile(requestId, { requestItemId, description, imageUr
   if (request.order_type !== 'CUSTOM') {
     const err = new Error('Chỉ có thể gửi bản thiết kế cho đơn đặt theo yêu cầu (CUSTOM).');
     err.statusCode = 400;
+    throw err;
+  }
+  if (['CONVERTED', 'REJECTED', 'CANCELLED'].includes(request.status)) {
+    const err = new Error('Không thể cập nhật bản thiết kế cho yêu cầu đã hoàn tất, bị từ chối hoặc đã hủy.');
+    err.statusCode = 409;
     throw err;
   }
 
@@ -923,6 +1056,11 @@ async function deleteDesignImage(requestId, imageId, deletedBy) {
   if (request.order_type !== 'CUSTOM') {
     const err = new Error('Chỉ có thể chỉnh sửa bản thiết kế cho đơn đặt theo yêu cầu (CUSTOM).');
     err.statusCode = 400;
+    throw err;
+  }
+  if (['CONVERTED', 'REJECTED', 'CANCELLED'].includes(request.status)) {
+    const err = new Error('Không thể xóa bản thiết kế của yêu cầu đã hoàn tất, bị từ chối hoặc đã hủy.');
+    err.statusCode = 409;
     throw err;
   }
 

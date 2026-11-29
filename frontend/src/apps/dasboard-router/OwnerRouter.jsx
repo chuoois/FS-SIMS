@@ -4,6 +4,7 @@ import { ROLES } from "../../constants/roles";
 import { ManageStaffAccountsPage } from "../../pages/owner-pages/ManageStaffAccountsPage";
 import { ManageSuppliersPage } from "../../pages/owner-pages/ManageSuppliersPage";
 import { ManageProductsPage } from "../../pages/owner-pages/ManageProductsPage";
+import { ManageCategoriesPage } from "../../pages/owner-pages/ManageCategoriesPage";
 import { ManageMaterialsPage } from "../../pages/owner-pages/ManageMaterialsPage";
 import { ManagePurchaseReceiptsPage } from "../../pages/owner-pages/ManagePurchaseReceiptsPage";
 import { ManageMaterialExportPage } from "../../pages/owner-pages/ManageMaterialExportPage";
@@ -42,6 +43,10 @@ export const OwnerRouter = {
         {
           path: "products",
           element: <ManageProductsPage />,
+        },
+        {
+          path: "categories",
+          element: <ManageCategoriesPage />,
         },
         {
           path: "materials",

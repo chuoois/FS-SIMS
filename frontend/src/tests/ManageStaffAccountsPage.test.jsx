@@ -99,39 +99,46 @@ describe('ManageStaffAccountsPage Component', () => {
     vi.clearAllMocks();
 
     staffAccountService.getStaffAccounts.mockResolvedValue({
-      message: 'Thành công',
+      status: 200,
+      message: 'Lấy danh sách tài khoản nhân viên thành công',
       data: mockAccounts,
-      pagination: {
-        totalItems: 3,
+      meta: {
+        total: 3,
         totalPages: 1,
-        currentPage: 1,
-        itemsPerPage: 10,
+        page: 1,
+        limit: 10,
+        stats: mockStats,
       },
-      stats: mockStats,
     });
 
     staffAccountService.getStaffRoles.mockResolvedValue({
-      message: 'Thành công',
-      roles: mockRoles,
+      status: 200,
+      message: 'Lấy danh sách vai trò nhân viên thành công',
+      data: mockRoles,
     });
 
     staffAccountService.createStaffAccount.mockResolvedValue({
+      status: 201,
       message: 'Tạo tài khoản nhân viên thành công',
-      account: { user_account_id: 4, email: 'newstaff@gocnha.vn' },
+      data: { user_account_id: 4, email: 'newstaff@gocnha.vn' },
     });
 
     staffAccountService.updateStaffAccount.mockResolvedValue({
-      message: 'Cập nhật tài khoản nhân viên thành công',
-      account: { ...mockAccounts[0], full_name: 'Nguyễn Văn Minh Đã Sửa' },
+      status: 200,
+      message: 'Cập nhật thông tin nhân viên thành công',
+      data: { ...mockAccounts[0], full_name: 'Nguyễn Văn Minh Đã Sửa' },
     });
 
     staffAccountService.changeStaffAccountStatus.mockResolvedValue({
-      message: 'Thay đổi trạng thái thành công',
-      status: 'INACTIVE',
+      status: 200,
+      message: 'Đã khóa tài khoản thành công',
+      data: { status: 'INACTIVE' },
     });
 
     staffAccountService.deleteStaffAccount.mockResolvedValue({
-      message: 'Xóa tài khoản nhân viên thành công',
+      status: 200,
+      message: 'Đã xóa tài khoản nhân viên thành công',
+      data: null,
     });
   });
 

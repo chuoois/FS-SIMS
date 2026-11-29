@@ -1,0 +1,22 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/production-orders/1/cancel"
+  method: POST
+response:
+  statusCode: 401
+  statusText: Unauthorized
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "type": "http://localhost:5173/errors/unauthorized",
+        "title": "Unauthorized",
+        "status": 401,
+        "detail": "Yêu cầu xác thực. Vui lòng đăng nhập.",
+        "instance": "/api/production-orders/1/cancel",
+        "traceId": "98127391-3829-4721-b192-847291847000",
+        "timestamp": "2026-11-27T06:39:15.450Z"
+      }
+order: 1000

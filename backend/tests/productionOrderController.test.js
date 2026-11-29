@@ -16,6 +16,14 @@ jest.mock('../src/models/CustomerOrderModel', () => ({
   ownerInspectOrder: jest.fn(),
 }));
 
+jest.mock('../src/models/CustomerOrderImageModel', () => ({
+  CustomerOrderImage: {
+    findAll: jest.fn(),
+    destroy: jest.fn(),
+    bulkCreate: jest.fn(),
+  },
+}));
+
 const {
   findProductionOrderById,
   getAllProductionOrders,
@@ -26,6 +34,8 @@ const {
 } = require('../src/models/ProductionOrderModel');
 
 const { getStaffLeaders } = require('../src/models/userAccount.model');
+const { findOrderById, ownerInspectOrder } = require('../src/models/CustomerOrderModel');
+const { CustomerOrderImage } = require('../src/models/CustomerOrderImageModel');
 
 const {
   getProductionOrders,
@@ -33,7 +43,13 @@ const {
   getStaffLeadersList,
   createProductionOrderHandler,
   assignLeader,
+  cancelProductionOrderHandler,
+  getProductionOrderDetail,
+  uploadDesignImages,
+  ownerInspectProductionOrder,
 } = require('../src/controllers/productionOrderController');
+
+const { ApiError } = require('../src/utils/ApiError');
 
 function createResponse() {
   const res = {
@@ -51,42 +67,169 @@ function createRequest(overrides = {}) {
     params: {},
     query: {},
     body: {},
+    originalUrl: '/api/production-orders',
+    traceId: 'trace-test-po-123',
     ...overrides,
   };
 }
 
-describe('productionOrderController', () => {
+describe('productionOrderController Unit Tests', () => {
+  let next;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    next = jest.fn();
+  });
+
+  describe('getProductionOrders', () => {
+    it('returns production order list with pagination metadata in standardized format', async () => {
+      getAllProductionOrders.mockResolvedValue({
+        productionOrders: [
+          {
+            production_id: 1,
+            production_code: 'LGC-202611-0001',
+            status: 'ASSIGNED',
+          },
+        ],
+        totalItems: 1,
+        totalPages: 1,
+        currentPage: 1,
+        itemsPerPage: 10,
+      });
+
+      const req = createRequest({ query: { page: '1', limit: '10' } });
+      const res = createResponse();
+
+      await getProductionOrders(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          message: 'Lấy danh sách lệnh gia công thành công',
+          data: expect.arrayContaining([
+            expect.objectContaining({ production_id: 1 }),
+          ]),
+          meta: expect.objectContaining({
+            page: 1,
+            limit: 10,
+            total: 1,
+            totalPages: 1,
+          }),
+        })
+      );
+    });
+
+    it('calls next with ApiError 500 when model throws an error', async () => {
+      getAllProductionOrders.mockRejectedValue(new Error('DB failure'));
+
+      const req = createRequest();
+      const res = createResponse();
+
+      await getProductionOrders(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(500);
+    });
+  });
+
+  describe('getEligibleOrders', () => {
+    it('returns eligible orders in standardized format', async () => {
+      getEligibleCustomerOrders.mockResolvedValue([
+        { order_id: 101, order_code: 'ORD-202611-0001' },
+      ]);
+
+      const req = createRequest();
+      const res = createResponse();
+
+      await getEligibleOrders(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          message: 'Lấy danh sách đơn hàng đủ điều kiện thành công',
+          data: expect.arrayContaining([
+            expect.objectContaining({ order_id: 101 }),
+          ]),
+        })
+      );
+    });
+
+    it('calls next with ApiError 500 on model error', async () => {
+      getEligibleCustomerOrders.mockRejectedValue(new Error('DB Error'));
+
+      const req = createRequest();
+      const res = createResponse();
+
+      await getEligibleOrders(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(500);
+    });
+  });
+
+  describe('getStaffLeadersList', () => {
+    it('returns staff leaders in standardized format', async () => {
+      getStaffLeaders.mockResolvedValue([
+        { user_account_id: 10, full_name: 'Trần Văn Hưng' },
+      ]);
+
+      const req = createRequest();
+      const res = createResponse();
+
+      await getStaffLeadersList(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          message: 'Lấy danh sách trưởng nhóm thành công',
+          data: expect.arrayContaining([
+            expect.objectContaining({ user_account_id: 10 }),
+          ]),
+        })
+      );
+    });
+
+    it('calls next with ApiError 500 on model error', async () => {
+      getStaffLeaders.mockRejectedValue(new Error('DB Error'));
+
+      const req = createRequest();
+      const res = createResponse();
+
+      await getStaffLeadersList(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(500);
+    });
   });
 
   describe('createProductionOrderHandler', () => {
-    it('returns 400 when order_id is missing', async () => {
+    it('calls next with ApiError 400 when order_id is missing', async () => {
       const req = createRequest({
         body: { planned_start: '2026-11-25', planned_end: '2026-12-05' },
       });
       const res = createResponse();
 
-      await createProductionOrderHandler(req, res);
+      await createProductionOrderHandler(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ message: expect.stringContaining('Vui lòng chọn đơn hàng') }),
-      );
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+      expect(next.mock.calls[0][0].detail).toContain('Vui lòng chọn đơn hàng');
     });
 
-    it('returns 400 when planned_end < planned_start', async () => {
+    it('calls next with ApiError 400 when planned_end < planned_start', async () => {
       const req = createRequest({
         body: { order_id: 1, planned_start: '2026-12-05', planned_end: '2026-11-25' },
       });
       const res = createResponse();
 
-      await createProductionOrderHandler(req, res);
+      await createProductionOrderHandler(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ message: expect.stringContaining('phải lớn hơn hoặc bằng') }),
-      );
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+      expect(next.mock.calls[0][0].detail).toContain('phải lớn hơn hoặc bằng');
     });
 
     it('creates production order successfully with assigned_to provided', async () => {
@@ -112,7 +255,7 @@ describe('productionOrderController', () => {
       });
       const res = createResponse();
 
-      await createProductionOrderHandler(req, res);
+      await createProductionOrderHandler(req, res, next);
 
       expect(createProductionOrder).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -120,14 +263,15 @@ describe('productionOrderController', () => {
           plannedStart: '2026-11-25',
           plannedEnd: '2026-12-05',
           assignedTo: 5,
-        }),
+        })
       );
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
+          status: 201,
           message: 'Tạo lệnh gia công thành công.',
-          productionOrder: expect.objectContaining({ production_id: 101 }),
-        }),
+          data: expect.objectContaining({ production_id: 101 }),
+        })
       );
     });
 
@@ -153,7 +297,7 @@ describe('productionOrderController', () => {
       });
       const res = createResponse();
 
-      await createProductionOrderHandler(req, res);
+      await createProductionOrderHandler(req, res, next);
 
       expect(createProductionOrder).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -161,14 +305,367 @@ describe('productionOrderController', () => {
           plannedStart: '2026-11-25',
           plannedEnd: '2026-12-05',
           assignedTo: null,
-        }),
+        })
       );
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
+          status: 201,
           message: 'Tạo lệnh gia công thành công.',
-          productionOrder: expect.objectContaining({ production_id: 102 }),
-        }),
+          data: expect.objectContaining({ production_id: 102 }),
+        })
+      );
+    });
+
+    it('calls next with ApiError 400 when order already has production order', async () => {
+      createProductionOrder.mockRejectedValue(
+        new Error('Đơn hàng này đã có lệnh gia công đang hoạt động')
+      );
+
+      const req = createRequest({
+        body: {
+          order_id: 1,
+          planned_start: '2026-11-25',
+          planned_end: '2026-12-05',
+        },
+      });
+      const res = createResponse();
+
+      await createProductionOrderHandler(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+      expect(next.mock.calls[0][0].detail).toContain('đã có lệnh gia công');
+    });
+  });
+
+  describe('assignLeader', () => {
+    it('calls next with ApiError 400 when id is invalid', async () => {
+      const req = createRequest({ params: { id: 'abc' } });
+      const res = createResponse();
+
+      await assignLeader(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+    });
+
+    it('calls next with ApiError 404 when production order is not found', async () => {
+      findProductionOrderById.mockResolvedValue(null);
+
+      const req = createRequest({ params: { id: '999' } });
+      const res = createResponse();
+
+      await assignLeader(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(404);
+    });
+
+    it('calls next with ApiError 400 when validation fails', async () => {
+      findProductionOrderById.mockResolvedValue({ production_id: 101 });
+
+      const req = createRequest({ params: { id: '101' }, body: {} });
+      const res = createResponse();
+
+      await assignLeader(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+    });
+
+    it('assigns leader successfully and returns 200 with data', async () => {
+      findProductionOrderById.mockResolvedValue({ production_id: 101 });
+      assignLeaderToOrder.mockResolvedValue({
+        production_id: 101,
+        production_code: 'LGC-202611-0001',
+        status: 'ASSIGNED',
+        assigned_to: 10,
+      });
+
+      const req = createRequest({
+        params: { id: '101' },
+        body: { assigned_to: 10 },
+      });
+      const res = createResponse();
+
+      await assignLeader(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          message: 'Gán trưởng nhóm thành công.',
+          data: expect.objectContaining({ production_id: 101, assigned_to: 10 }),
+        })
+      );
+    });
+  });
+
+  describe('cancelProductionOrderHandler', () => {
+    it('calls next with ApiError 400 when id is invalid', async () => {
+      const req = createRequest({ params: { id: 'invalid' } });
+      const res = createResponse();
+
+      await cancelProductionOrderHandler(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+    });
+
+    it('calls next with ApiError 404 when order is not found', async () => {
+      findProductionOrderById.mockResolvedValue(null);
+
+      const req = createRequest({ params: { id: '999' } });
+      const res = createResponse();
+
+      await cancelProductionOrderHandler(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(404);
+    });
+
+    it('cancels production order and returns 200 with data: null', async () => {
+      findProductionOrderById.mockResolvedValue({ production_id: 101 });
+      cancelProductionOrder.mockResolvedValue(true);
+
+      const req = createRequest({ params: { id: '101' } });
+      const res = createResponse();
+
+      await cancelProductionOrderHandler(req, res, next);
+
+      expect(cancelProductionOrder).toHaveBeenCalledWith(101, 'owner@example.com');
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          message: expect.stringContaining('Hủy lệnh gia công thành công'),
+          data: null,
+        })
+      );
+    });
+  });
+
+  describe('getProductionOrderDetail', () => {
+    it('calls next with ApiError 400 when id is invalid', async () => {
+      const req = createRequest({ params: { id: 'xyz' } });
+      const res = createResponse();
+
+      await getProductionOrderDetail(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+    });
+
+    it('calls next with ApiError 404 when not found', async () => {
+      findProductionOrderById.mockResolvedValue(null);
+
+      const req = createRequest({ params: { id: '999' } });
+      const res = createResponse();
+
+      await getProductionOrderDetail(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(404);
+    });
+
+    it('returns production order detail with enriched items and images', async () => {
+      findProductionOrderById.mockResolvedValue({
+        production_id: 101,
+        production_code: 'LGC-202611-0001',
+        order_id: 201,
+        items: [],
+      });
+      CustomerOrderImage.findAll.mockResolvedValue([]);
+      findOrderById.mockResolvedValue({
+        order_id: 201,
+        order_code: 'ORD-202611-0001',
+        status: 'CONFIRMED',
+        images: [],
+      });
+
+      const req = createRequest({ params: { id: '101' } });
+      const res = createResponse();
+
+      await getProductionOrderDetail(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          message: 'Lấy chi tiết lệnh gia công thành công',
+          data: expect.objectContaining({
+            production_id: 101,
+            orderId: 201,
+          }),
+        })
+      );
+    });
+  });
+
+  describe('uploadDesignImages', () => {
+    it('calls next with ApiError 400 when id is invalid', async () => {
+      const req = createRequest({ params: { id: 'invalid' } });
+      const res = createResponse();
+
+      await uploadDesignImages(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+    });
+
+    it('calls next with ApiError 404 when order is not found', async () => {
+      findProductionOrderById.mockResolvedValue(null);
+
+      const req = createRequest({ params: { id: '999' } });
+      const res = createResponse();
+
+      await uploadDesignImages(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(404);
+    });
+
+    it('calls next with ApiError 400 when order has no order_id', async () => {
+      findProductionOrderById.mockResolvedValue({ production_id: 101, order_id: null });
+
+      const req = createRequest({ params: { id: '101' } });
+      const res = createResponse();
+
+      await uploadDesignImages(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+      expect(next.mock.calls[0][0].detail).toContain('không có đơn hàng liên kết');
+    });
+
+    it('calls next with ApiError 400 when no images are provided', async () => {
+      findProductionOrderById.mockResolvedValue({ production_id: 101, order_id: 201 });
+
+      const req = createRequest({ params: { id: '101' }, files: [], body: {} });
+      const res = createResponse();
+
+      await uploadDesignImages(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+      expect(next.mock.calls[0][0].detail).toContain('ít nhất 1 ảnh thiết kế');
+    });
+
+    it('uploads design images successfully and returns 200 with data', async () => {
+      findProductionOrderById.mockResolvedValue({ production_id: 101, order_id: 201 });
+      CustomerOrderImage.destroy.mockResolvedValue(1);
+      CustomerOrderImage.bulkCreate.mockResolvedValue([]);
+
+      const req = createRequest({
+        params: { id: '101' },
+        files: [{ path: 'https://example.com/blueprint1.jpg' }],
+        body: { urls: ['https://example.com/blueprint2.jpg'] },
+      });
+      const res = createResponse();
+
+      await uploadDesignImages(req, res, next);
+
+      expect(CustomerOrderImage.destroy).toHaveBeenCalled();
+      expect(CustomerOrderImage.bulkCreate).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({ image_url: 'https://example.com/blueprint1.jpg' }),
+          expect.objectContaining({ image_url: 'https://example.com/blueprint2.jpg' }),
+        ])
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          data: expect.objectContaining({ count: 2 }),
+        })
+      );
+    });
+  });
+
+  describe('ownerInspectProductionOrder', () => {
+    it('calls next with ApiError 400 when id is invalid', async () => {
+      const req = createRequest({ params: { id: 'bad' } });
+      const res = createResponse();
+
+      await ownerInspectProductionOrder(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+    });
+
+    it('calls next with ApiError 404 when production order not found', async () => {
+      findProductionOrderById.mockResolvedValue(null);
+
+      const req = createRequest({ params: { id: '999' } });
+      const res = createResponse();
+
+      await ownerInspectProductionOrder(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(404);
+    });
+
+    it('inspects successfully as PASSED and returns 200 with data', async () => {
+      findProductionOrderById.mockResolvedValue({ production_id: 101, order_id: 201 });
+      ownerInspectOrder.mockResolvedValue({
+        order_id: 201,
+        order_code: 'ORD-202611-0001',
+        status: 'COMPLETED',
+      });
+
+      const req = createRequest({
+        params: { id: '101' },
+        body: { passed: true },
+      });
+      const res = createResponse();
+
+      await ownerInspectProductionOrder(req, res, next);
+
+      expect(ownerInspectOrder).toHaveBeenCalledWith(
+        201,
+        expect.objectContaining({ passed: true, inspectedBy: 'owner@example.com' })
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          message: 'Nghiệm thu ĐẠT — Đơn hàng sẵn sàng để giao',
+          data: expect.objectContaining({ orderId: 201 }),
+        })
+      );
+    });
+
+    it('inspects as REJECTED and returns 200 with rejection message and data', async () => {
+      findProductionOrderById.mockResolvedValue({ production_id: 101, order_id: 201 });
+      ownerInspectOrder.mockResolvedValue({
+        order_id: 201,
+        order_code: 'ORD-202611-0001',
+        status: 'IN_PRODUCTION',
+      });
+
+      const req = createRequest({
+        params: { id: '101' },
+        body: { passed: false, rejectReason: 'Màu sơn chưa đều' },
+      });
+      const res = createResponse();
+
+      await ownerInspectProductionOrder(req, res, next);
+
+      expect(ownerInspectOrder).toHaveBeenCalledWith(
+        201,
+        expect.objectContaining({
+          passed: false,
+          rejectReason: 'Màu sơn chưa đều',
+        })
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          message: 'Đã từ chối nghiệm thu — Chuyển lại thợ xưởng xử lý',
+          data: expect.objectContaining({ orderId: 201 }),
+        })
       );
     });
   });

@@ -1,0 +1,32 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/production-orders/staff-leaders"
+  method: GET
+  headers:
+    Authorization: Bearer {{accessToken}}
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "status": 200,
+        "message": "Lấy danh sách trưởng nhóm thành công",
+        "data": [
+          {
+            "user_account_id": 2,
+            "full_name": "Lê Văn Hùng",
+            "email": "staff@fssims.com",
+            "phone_number": "0901000003",
+            "role": {
+              "role_id": 3,
+              "role_code": "LEADERSTAFF",
+              "role_name": "Thợ trưởng"
+            }
+          }
+        ]
+      }
+order: 1000

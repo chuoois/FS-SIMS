@@ -14,10 +14,10 @@ const ErrorLayout = ({ code, title, description, children }) => (
     <header className="flex h-[88px] items-center px-5 lg:px-[4vw]">
       <Link
         to="/"
-        aria-label="Góc Nhà, về trang chủ"
-        className="border border-stone-500 px-2.5 py-1 text-[34px] font-light leading-none tracking-tight text-stone-500"
+        aria-label="FS-SIMS, về trang chủ"
+        className="border border-stone-500 px-2.5 py-1 text-[26px] font-semibold leading-none tracking-wider text-stone-600"
       >
-        góc nhà
+        FS-SIMS
       </Link>
     </header>
 

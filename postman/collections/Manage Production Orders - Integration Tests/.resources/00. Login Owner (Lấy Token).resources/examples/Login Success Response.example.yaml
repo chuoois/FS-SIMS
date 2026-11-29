@@ -1,0 +1,41 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/staff-auth/login"
+  method: POST
+  headers:
+    Content-Type: application/json
+  body:
+    type: text
+    content: |-
+      {
+        "email": "owner@fssims.com",
+        "password": "12345678"
+      }
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "status": 200,
+        "message": "Đăng nhập thành công",
+        "data": {
+          "user": {
+            "user_account_id": 3,
+            "full_name": "Nguyễn Văn Chủ",
+            "email": "owner@fssims.com",
+            "phone_number": "0901000001",
+            "role": {
+              "role_id": 1,
+              "role_code": "OWNER",
+              "role_name": "Chủ cửa hàng"
+            }
+          },
+          "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+          "refreshToken": "..."
+        }
+      }
+order: 1000

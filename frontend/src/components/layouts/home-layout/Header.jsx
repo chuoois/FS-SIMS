@@ -220,10 +220,10 @@ export const Header = () => {
 
         <Link
           to="/home"
-          aria-label="Góc Nhà, về trang chủ"
-          className={`shrink-0 border border-stone-500 px-2.5 py-1 font-sans text-[30px] font-light leading-none tracking-tight text-stone-500 sm:text-[34px] ${focusRing}`}
+          aria-label="FS-SIMS, về trang chủ"
+          className={`shrink-0 border border-stone-500 px-2.5 py-1 font-sans text-[24px] font-semibold leading-none tracking-wider text-stone-700 sm:text-[28px] ${focusRing}`}
         >
-          góc nhà
+          FS-SIMS
         </Link>
 
         <nav className="hidden items-center gap-8 xl:flex" aria-label="Điều hướng chính">

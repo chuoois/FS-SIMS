@@ -154,17 +154,24 @@ export const ManageStaffAccountsPage = () => {
           getStaffRoles(),
         ]);
 
-        setAccounts(accRes?.data || []);
-        if (accRes?.pagination) {
-          setPagination(accRes.pagination);
+        setAccounts(Array.isArray(accRes?.data) ? accRes.data : (accRes?.accounts || []));
+        const meta = accRes?.meta || accRes?.pagination;
+        if (meta) {
+          setPagination({
+            totalItems: meta.total ?? meta.totalItems ?? 0,
+            totalPages: meta.totalPages || 1,
+            currentPage: meta.page || meta.currentPage || 1,
+            itemsPerPage: meta.limit || meta.itemsPerPage || 10,
+          });
         }
-        if (accRes?.stats) {
-          setServerStats(accRes.stats);
+        const serverStatData = accRes?.meta?.stats || accRes?.stats;
+        if (serverStatData) {
+          setServerStats(serverStatData);
         }
-        setRoles(roleRes?.roles || []);
+        setRoles(Array.isArray(roleRes?.data) ? roleRes.data : (roleRes?.roles || []));
       } catch (err) {
         console.error('Lỗi tải dữ liệu tài khoản nhân viên:', err);
-        toast.error(err?.response?.data?.message || 'Không thể tải danh sách tài khoản');
+        toast.error(err?.response?.data?.detail || err?.response?.data?.message || 'Không thể tải danh sách tài khoản');
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -275,12 +282,12 @@ export const ManageStaffAccountsPage = () => {
     }
     setSubmitting(true);
     try {
-      await createStaffAccount(createForm);
-      toast.success('Tạo tài khoản nhân viên thành công!');
+      const res = await createStaffAccount(createForm);
+      toast.success(res?.message || 'Tạo tài khoản nhân viên thành công!');
       setIsCreateOpen(false);
       fetchData(true);
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Không thể tạo tài khoản');
+      toast.error(err?.response?.data?.detail || err?.response?.data?.message || 'Không thể tạo tài khoản');
     } finally {
       setSubmitting(false);
     }
@@ -297,12 +304,12 @@ export const ManageStaffAccountsPage = () => {
       if (!payload.password) delete payload.password; // không gửi nếu rỗng
 
       const accountId = selectedAccount.user_account_id || selectedAccount.account_id;
-      await updateStaffAccount(accountId, payload);
-      toast.success('Cập nhật tài khoản nhân viên thành công!');
+      const res = await updateStaffAccount(accountId, payload);
+      toast.success(res?.message || 'Cập nhật tài khoản nhân viên thành công!');
       setIsEditOpen(false);
       fetchData(true);
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Không thể cập nhật tài khoản');
+      toast.error(err?.response?.data?.detail || err?.response?.data?.message || 'Không thể cập nhật tài khoản');
     } finally {
       setSubmitting(false);
     }
@@ -314,16 +321,16 @@ export const ManageStaffAccountsPage = () => {
     const newStatus = selectedAccount.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     const accountId = selectedAccount.user_account_id || selectedAccount.account_id;
     try {
-      await changeStaffAccountStatus(accountId, newStatus);
+      const res = await changeStaffAccountStatus(accountId, newStatus);
       toast.success(
-        newStatus === 'ACTIVE'
+        res?.message || (newStatus === 'ACTIVE'
           ? `Đã mở khóa tài khoản ${selectedAccount.email}`
-          : `Đã khóa tài khoản ${selectedAccount.email}`
+          : `Đã khóa tài khoản ${selectedAccount.email}`)
       );
       setIsStatusConfirmOpen(false);
       fetchData(true);
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Thao tác trạng thái thất bại');
+      toast.error(err?.response?.data?.detail || err?.response?.data?.message || 'Thao tác trạng thái thất bại');
     } finally {
       setSubmitting(false);
     }
@@ -334,12 +341,12 @@ export const ManageStaffAccountsPage = () => {
     setSubmitting(true);
     const accountId = selectedAccount.user_account_id || selectedAccount.account_id;
     try {
-      await deleteStaffAccount(accountId);
-      toast.success(`Đã xóa tài khoản ${selectedAccount.email}`);
+      const res = await deleteStaffAccount(accountId);
+      toast.success(res?.message || `Đã xóa tài khoản ${selectedAccount.email}`);
       setIsDeleteOpen(false);
       fetchData(true);
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Không thể xóa tài khoản');
+      toast.error(err?.response?.data?.detail || err?.response?.data?.message || 'Không thể xóa tài khoản');
     } finally {
       setSubmitting(false);
     }

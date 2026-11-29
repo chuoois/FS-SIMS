@@ -1,0 +1,36 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/production-orders/1/inspect"
+  method: POST
+  headers:
+    Authorization: Bearer {{accessToken}}
+    Content-Type: application/json
+  body:
+    type: text
+    content: |-
+      {
+        "passed": false,
+        "rejectReason": "Bề mặt sơn phủ chưa đều màu, cần chà nhám và phun lại lớp bóng"
+      }
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "status": 200,
+        "message": "Đã từ chối nghiệm thu — Chuyển lại thợ xưởng xử lý",
+        "data": {
+          "orderId": 1,
+          "orderCode": "ORD-202611-001",
+          "status": "IN_PRODUCTION",
+          "statusLabel": "Đang gia công",
+          "rejectReason": "Bề mặt sơn phủ chưa đều màu, cần chà nhám và phun lại lớp bóng",
+          "contactName": "Phạm Minh Tuấn",
+          "totalAmount": 35000000
+        }
+      }
+order: 1000

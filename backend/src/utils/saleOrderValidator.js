@@ -178,6 +178,39 @@ function validateCreateOrderFromContractInput(contractId) {
 }
 
 /**
+ * Validate dữ liệu đầu vào khi hủy yêu cầu khách hàng (Owner)
+ */
+function validateCancelRequestInput(requestId, data = {}) {
+  const rawId = String(requestId ?? '').trim();
+  const parsedId = /^\d+$/.test(rawId) ? Number(rawId) : NaN;
+  if (!Number.isInteger(parsedId) || parsedId <= 0) {
+    return { isValid: false, error: 'Mã yêu cầu không hợp lệ.' };
+  }
+
+  const rawReason = data?.reason ?? data?.reject_reason ?? data?.cancel_reason;
+  let reason = null;
+
+  if (rawReason !== undefined && rawReason !== null) {
+    if (typeof rawReason !== 'string') {
+      return { isValid: false, error: 'Lý do hủy yêu cầu không hợp lệ.' };
+    }
+    const trimmed = rawReason.trim();
+    if (trimmed.length > 500) {
+      return { isValid: false, error: 'Lý do hủy yêu cầu không được vượt quá 500 ký tự.' };
+    }
+    reason = trimmed || null;
+  }
+
+  return {
+    isValid: true,
+    value: {
+      requestId: parsedId,
+      reason,
+    },
+  };
+}
+
+/**
  * Validate dữ liệu đầu vào khi Sales tạo đơn đặt hàng may đo/thiết kế (Order Request)
  */
 function validateCreateSalesRequestInput(data = {}) {
@@ -566,6 +599,7 @@ module.exports = {
   validateCreateOfflineContractInput,
   validateSignContractInput,
   validateCreateOrderFromContractInput,
+  validateCancelRequestInput,
   validateCreateSalesRequestInput,
   classifyRequestImage,
   findMatchingRequestItem,

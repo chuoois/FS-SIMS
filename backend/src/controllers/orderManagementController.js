@@ -18,11 +18,14 @@ const {
   getRequestsWithPagination,
   findRequestById,
   reviewOrderRequest,
+  cancelOrderRequest,
 } = require('../models/SaleRequestModel');
 
 const { UserAccount } = require('../models/userAccount.model');
 const { UserRole } = require('../models/userRole.model');
-const { toRequestDTO } = require('../utils/saleOrderValidator');
+const { toRequestDTO, validateCancelRequestInput } = require('../utils/saleOrderValidator');
+const { ApiError } = require('../utils/ApiError');
+const { buildSuccessResponse } = require('../utils/successResponse');
 
 const {
   validateUpdateStatusInput,
@@ -285,6 +288,42 @@ async function reviewRequest(req, res) {
 }
 
 /**
+ * POST /api/order-management/owner/requests/:id/cancel
+ * Owner hủy yêu cầu khách hàng (chuyển sang CANCELLED)
+ */
+async function cancelOwnerRequest(req, res, next) {
+  try {
+    const validation = validateCancelRequestInput(req.params?.id, req.body);
+    if (!validation.isValid) {
+      return next(new ApiError(400, validation.error));
+    }
+
+    const cancelledBy = req.user?.email || req.user?.full_name || 'OWNER';
+    const request = await cancelOrderRequest(validation.value.requestId, {
+      reason: validation.value.reason,
+      cancelledBy,
+    });
+
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
+      message: 'Hủy yêu cầu khách hàng thành công.',
+      data: toRequestDTO(request),
+      req,
+    }));
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return next(error);
+    }
+    if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) {
+      return next(new ApiError(error.statusCode, error.detail || error.message));
+    }
+    const apiError = new ApiError(500, 'Lỗi máy chủ khi hủy yêu cầu khách hàng.');
+    apiError.cause = error;
+    return next(apiError);
+  }
+}
+
+/**
  * GET /api/order-management/leaders
  * Lấy danh sách nhân viên có vai trò Tổ trưởng xưởng (Role LEADERSTAFF)
  */
@@ -420,6 +459,7 @@ module.exports = {
   getOwnerRequests,
   getOwnerRequestDetail,
   reviewRequest,
+  cancelOwnerRequest,
   getStaffLeaders,
   assignLeader,
   inspectOrder,

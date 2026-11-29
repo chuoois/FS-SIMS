@@ -1,0 +1,22 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/production-orders"
+  method: GET
+response:
+  statusCode: 401
+  statusText: Unauthorized
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "type": "http://localhost:5173/errors/unauthorized",
+        "title": "Unauthorized",
+        "status": 401,
+        "detail": "Yêu cầu xác thực. Vui lòng đăng nhập.",
+        "instance": "/api/production-orders",
+        "traceId": "1ea48f4b-e7c4-4c37-b4c5-622b168aa573",
+        "timestamp": "2026-11-27T06:38:05.890Z"
+      }
+order: 1000

@@ -818,7 +818,6 @@ CREATE TABLE IF NOT EXISTS production_order_item (
 CREATE TABLE IF NOT EXISTS material_issue (
     issue_id       BIGINT        NOT NULL AUTO_INCREMENT,
     issue_code     VARCHAR(30)   NOT NULL,
-    production_id  BIGINT        NULL,
     issue_date     DATE          NOT NULL,
     status         VARCHAR(20)   NOT NULL DEFAULT 'DRAFT',
     issued_by      BIGINT        NULL,                  -- nhân viên xuất kho
@@ -829,12 +828,8 @@ CREATE TABLE IF NOT EXISTS material_issue (
     modifieby      VARCHAR(100)  NULL,
     PRIMARY KEY (issue_id),
     UNIQUE KEY uk_material_issue_code (issue_code),
-    KEY idx_material_issue_production (production_id),
     KEY idx_material_issue_status (status),
     KEY idx_material_issue_issued_by (issued_by),
-    CONSTRAINT fk_material_issue_production
-        FOREIGN KEY (production_id) REFERENCES production_order (production_id)
-        ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_material_issue_issued_by
         FOREIGN KEY (issued_by) REFERENCES user_account (user_account_id)
         ON UPDATE CASCADE ON DELETE SET NULL

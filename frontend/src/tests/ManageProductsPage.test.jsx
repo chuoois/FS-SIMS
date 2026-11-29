@@ -77,7 +77,15 @@ describe('ManageProductsPage Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     productService.getProducts.mockResolvedValue({
+      status: 200,
+      message: 'Lấy danh sách sản phẩm thành công',
       data: mockProducts,
+      meta: {
+        total: 2,
+        totalPages: 1,
+        page: 1,
+        limit: 10,
+      },
       pagination: {
         totalItems: 2,
         totalPages: 1,

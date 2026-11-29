@@ -104,10 +104,10 @@ export const StaffForgotPasswordPage = () => {
               <div className="mb-6 flex items-center justify-between">
                 <Link
                   to="/home"
-                  aria-label="Góc Nhà, về trang chủ"
-                  className="border border-stone-400 px-2.5 py-0.5 text-lg font-light tracking-tight text-stone-200 transition-colors hover:border-white hover:text-white"
+                  aria-label="FS-SIMS, về trang chủ"
+                  className="border border-stone-400 px-2.5 py-0.5 text-base font-semibold tracking-wider text-stone-200 transition-colors hover:border-white hover:text-white"
                 >
-                  góc nhà
+                  FS-SIMS
                 </Link>
               </div>
 

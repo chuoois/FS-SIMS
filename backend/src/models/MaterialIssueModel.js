@@ -5,7 +5,6 @@
 
 const { DataTypes, Op } = require('sequelize');
 const { sequelize } = require('../config/sequelize');
-const { ProductionOrder } = require('./ProductionOrderModel');
 const { UserAccount } = require('./userAccount.model');
 const { MaterialIssueItem } = require('./MaterialIssueItemModel');
 const { RawMaterial } = require('./RawMaterialModel');
@@ -23,11 +22,6 @@ const MaterialIssue = sequelize.define(
       type: DataTypes.STRING(30),
       allowNull: false,
       unique: true,
-    },
-    production_id: {
-      type: DataTypes.BIGINT,
-      allowNull: true,
-      references: { model: 'production_order', key: 'production_id' },
     },
     issue_date: {
       type: DataTypes.DATEONLY,
@@ -63,7 +57,6 @@ const MaterialIssue = sequelize.define(
     updatedAt: 'modifiedate',
     indexes: [
       { name: 'uk_material_issue_code', unique: true, fields: ['issue_code'] },
-      { name: 'idx_material_issue_production', unique: false, fields: ['production_id'] },
       { name: 'idx_material_issue_status', unique: false, fields: ['status'] },
       { name: 'idx_material_issue_issued_by', unique: false, fields: ['issued_by'] },
     ],
@@ -72,13 +65,6 @@ const MaterialIssue = sequelize.define(
 
 // Setup associations safely to prevent Jest mock issues
 const isModel = (m) => typeof m === 'function' && typeof m.belongsTo === 'function';
-
-if (isModel(MaterialIssue) && isModel(ProductionOrder)) {
-  if (!MaterialIssue.associations || !MaterialIssue.associations.productionOrder) {
-    MaterialIssue.belongsTo(ProductionOrder, { foreignKey: 'production_id', as: 'productionOrder' });
-    ProductionOrder.hasMany(MaterialIssue, { foreignKey: 'production_id', as: 'issues' });
-  }
-}
 
 if (isModel(MaterialIssue) && isModel(UserAccount)) {
   if (!MaterialIssue.associations || !MaterialIssue.associations.issuer) {
@@ -105,18 +91,10 @@ if (isModel(MaterialIssueItem) && isModel(RawMaterial)) {
 // =========================================================
 
 /**
- * Tìm phiếu xuất kho theo ID kèm chi tiết Lệnh gia công, Người xuất và Danh sách nguyên vật liệu
+ * Tìm phiếu xuất kho theo ID kèm chi tiết Người xuất và Danh sách nguyên vật liệu
  */
 async function findIssueById(issueId) {
   const include = [];
-
-  if (isModel(ProductionOrder)) {
-    include.push({
-      model: ProductionOrder,
-      as: 'productionOrder',
-      attributes: ['production_id', 'production_code', 'production_type', 'status', 'planned_start', 'planned_end', 'note'],
-    });
-  }
 
   if (isModel(UserAccount)) {
     include.push({
@@ -155,12 +133,11 @@ async function findIssueByCode(issueCode) {
 }
 
 /**
- * Lấy danh sách phiếu xuất kho có tìm kiếm, lọc trạng thái, lệnh gia công, ngày và phân trang
+ * Lấy danh sách phiếu xuất kho có tìm kiếm, lọc trạng thái, ngày và phân trang
  */
 async function getIssuesWithPagination({
   search,
   status,
-  production_id,
   from_date,
   to_date,
   page = 1,
@@ -173,11 +150,6 @@ async function getIssuesWithPagination({
   // Lọc theo trạng thái
   if (status && status !== 'ALL') {
     where.status = status;
-  }
-
-  // Lọc theo lệnh gia công
-  if (production_id && production_id !== 'ALL') {
-    where.production_id = Number(production_id);
   }
 
   // Lọc theo khoảng ngày xuất kho
@@ -201,14 +173,6 @@ async function getIssuesWithPagination({
   const offset = (Number(page) - 1) * Number(limit);
 
   const include = [];
-
-  if (isModel(ProductionOrder)) {
-    include.push({
-      model: ProductionOrder,
-      as: 'productionOrder',
-      attributes: ['production_id', 'production_code', 'production_type', 'status'],
-    });
-  }
 
   if (isModel(UserAccount)) {
     include.push({
@@ -436,7 +400,6 @@ async function updateIssueWithItems(issueId, { issueData, items }, customTransac
     // Cập nhật thông tin phiếu xuất
     await issue.update(
       {
-        production_id: issueData.production_id !== undefined ? issueData.production_id : issue.production_id,
         issue_date: issueData.issue_date || issue.issue_date,
         status: newStatus,
         issued_by: issueData.issued_by !== undefined ? issueData.issued_by : issue.issued_by,

@@ -20,10 +20,10 @@ export const DashboardSidebar = ({ roleLabel, items, open, onClose, onLogout }) 
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/10 px-5">
         <Link
           to="/home"
-          aria-label="Góc Nhà, về trang chủ"
-          className={`border border-stone-400 px-2 py-0.5 text-[24px] font-light leading-none tracking-tight text-stone-300 ${focusRing}`}
+          aria-label="FS-SIMS, về trang chủ"
+          className={`border border-stone-400 px-2 py-0.5 text-[20px] font-semibold leading-none tracking-wider text-stone-200 ${focusRing}`}
         >
-          góc nhà
+          FS-SIMS
         </Link>
         <button type="button" onClick={onClose} aria-label="Đóng menu" className={`text-stone-300 hover:text-white lg:hidden ${focusRing}`}>
           <X className="size-6" aria-hidden="true" />
