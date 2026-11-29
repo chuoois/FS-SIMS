@@ -143,18 +143,25 @@ const ProductCard = ({ product }) => (
         <Photo
           src={product.image}
           alt={product.name}
-          className="aspect-[4/3] w-full transition-transform duration-500 group-hover:scale-105"
+          className={`aspect-[4/3] w-full transition-all duration-500 group-hover:scale-105 ${product.outOfStock ? 'grayscale opacity-60' : ''}`}
         />
       </a>
+
+      {product.outOfStock && (
+        <div
+          className="pointer-events-none absolute inset-0 grid place-items-center"
+          role="status"
+          aria-label={`${product.name} - Hết hàng`}
+        >
+          <span className="border border-white/40 bg-stone-900 px-4 py-2 text-xs font-bold text-white shadow-sm">
+            Hết hàng
+          </span>
+        </div>
+      )}
 
       {/* Badge góc trái */}
       <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
         {product.isNew && <NewBadge />}
-        {product.outOfStock && (
-          <span className="bg-white/90 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-stone-500">
-            Hết hàng
-          </span>
-        )}
       </div>
     </div>
 
