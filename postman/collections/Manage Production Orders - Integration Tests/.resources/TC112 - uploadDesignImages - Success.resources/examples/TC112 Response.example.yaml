@@ -1,0 +1,34 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/production-orders/1/upload-design-images"
+  method: POST
+  headers:
+    Authorization: Bearer {{accessToken}}
+    Content-Type: application/json
+  body:
+    type: text
+    content: |-
+      {
+        "urls": [
+          "https://res.cloudinary.com/doevh5tms/image/upload/v1/design-sample-01.jpg"
+        ]
+      }
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "status": 200,
+        "message": "Đã lưu 1 ảnh thiết kế cho lệnh gia công thành công",
+        "data": {
+          "urls": [
+            "https://res.cloudinary.com/doevh5tms/image/upload/v1/design-sample-01.jpg"
+          ],
+          "count": 1
+        }
+      }
+order: 1000

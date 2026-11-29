@@ -1,0 +1,7 @@
+$kind: collection
+description: Tập hợp 20 ca kiểm thử tích hợp (Integration Tests) cho phân hệ Quản lý Phiếu Xuất Kho Nguyên Vật Liệu (Material Export) - FS-SIMS
+variables:
+  baseUrl: http://localhost:5000
+  accessToken: ""
+  exportId: "1"
+  exportIdCancel: "2"

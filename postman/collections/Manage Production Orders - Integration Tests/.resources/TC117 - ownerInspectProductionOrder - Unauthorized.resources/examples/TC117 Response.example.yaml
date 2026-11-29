@@ -1,0 +1,30 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/production-orders/1/inspect"
+  method: POST
+  headers:
+    Content-Type: application/json
+  body:
+    type: text
+    content: |-
+      {
+        "passed": true
+      }
+response:
+  statusCode: 401
+  statusText: Unauthorized
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "type": "http://localhost:5173/errors/unauthorized",
+        "title": "Unauthorized",
+        "status": 401,
+        "detail": "Yêu cầu xác thực. Vui lòng đăng nhập.",
+        "instance": "/api/production-orders/1/inspect",
+        "traceId": "19283719-3829-4721-a192-847291847999",
+        "timestamp": "2026-11-27T06:39:10.340Z"
+      }
+order: 1000

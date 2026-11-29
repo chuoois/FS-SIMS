@@ -1,0 +1,30 @@
+$kind: http-request
+url: "{{baseUrl}}/api/material-exports"
+method: POST
+headers:
+  Authorization: Bearer {{accessToken}}
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+        "issue_date": "2026-11-26",
+        "status": "DRAFT",
+        "note": "Tạo phiếu xuất kho nháp nguyên vật liệu",
+        "items": [
+            {
+                "raw_material_id": 1,
+                "quantity": 20,
+                "note": "Xuất gỗ sồi đợt 1"
+            }
+        ]
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      const json = pm.response.json();
+      if (json.data && json.data.issue_id) {
+          pm.collectionVariables.set('exportId', json.data.issue_id);
+      }
+    language: text/javascript
+order: 12000

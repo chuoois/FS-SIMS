@@ -32,6 +32,8 @@ import {
   Image as ImageIcon,
   Send,
   Layers,
+  Ban,
+  AlertTriangle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -40,6 +42,7 @@ import {
   getRequestById,
   updateRequestDesign,
   deleteRequestDesignImage,
+  cancelRequest,
 } from '../../services/saleOrderService';
 import {
   DesignGallery,
@@ -62,6 +65,7 @@ const STATUSES = [
   'DRAFT',
   'CONVERTED',
   'REJECTED',
+  'CANCELLED',
 ];
 
 const OWNER_ALLOWED_STATUSES = [
@@ -71,7 +75,10 @@ const OWNER_ALLOWED_STATUSES = [
   'CONVERTED',
   'CONTRACT_CREATED',
   'REJECTED',
+  'CANCELLED',
 ];
+
+const TERMINAL_STATUSES = ['CONVERTED', 'REJECTED', 'CANCELLED'];
 
 const SEARCH_BY_OPTIONS = [
   { value: 'ALL', label: 'Tất cả tiêu chí' },
@@ -101,7 +108,14 @@ function DesignStatusBadge({ count = 0 }) {
 }
 
 // ─── Component Thẻ Bản Thiết Kế Cho Từng Sản Phẩm ────────────────
-function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated }) {
+function ItemDesignCard({
+  item,
+  index,
+  requestId,
+  generalImages = [],
+  readOnly = false,
+  onUpdated,
+}) {
   const [description, setDescription] = useState(item.description || '');
   const [selectedFile, setSelectedFile] = useState(null);
   const [filePreview, setFilePreview] = useState(null);
@@ -366,7 +380,7 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
               borderClassName="border-amber-200 hover:border-amber-400"
               emptyText="Chưa có bản vẽ xưởng cho món này. Hãy tải ảnh bản vẽ ở biểu mẫu phía dưới."
               emptyClassName="rounded-lg border border-dashed border-amber-200 bg-amber-50/50 p-3 text-center text-[11px] text-amber-700 mt-2"
-              onDelete={handleDeleteOwnerImage}
+              onDelete={readOnly ? undefined : handleDeleteOwnerImage}
               deletingImageId={deletingImageId}
             />
           </div>
@@ -377,7 +391,8 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
       </div>
 
       {/* Form tải lên bản thiết kế & cập nhật mô tả kỹ thuật cho món */}
-      <form onSubmit={handleSendItemDesign} className="rounded-lg bg-stone-50 p-3.5 border border-stone-200 space-y-3">
+      {!readOnly && (
+        <form onSubmit={handleSendItemDesign} className="rounded-lg bg-stone-50 p-3.5 border border-stone-200 space-y-3">
         <p className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
           <FileUp className="h-4 w-4 text-stone-600" />
           Tải ảnh bản vẽ kỹ thuật mới và cập nhật quy cách mộng/gỗ:
@@ -522,18 +537,168 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
             <span>{submitting ? 'Đang gửi...' : 'Gửi bản thiết kế sang Sales'}</span>
           </button>
         </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+// ─── Dialog xác nhận Hủy yêu cầu khách hàng ──────────────────
+function CancelRequestConfirmDialog({ request, loading, onConfirm, onClose }) {
+  const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    setReason('');
+  }, [request?.requestId]);
+
+  useEffect(() => {
+    if (!request) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !loading) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [request, loading, onClose]);
+
+  if (!request) return null;
+
+  const hasDraftContract = ['DRAFT', 'CONTRACT_CREATED'].includes(request.status);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (loading) return;
+    onConfirm(reason);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !loading) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cancel-request-dialog-title"
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="relative w-full max-w-md rounded-xl bg-white shadow-xl border border-stone-200 overflow-hidden"
+      >
+        <div className="flex items-start justify-between border-b border-stone-200 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="rounded-full bg-rose-100 p-2 text-rose-700 shrink-0">
+              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h2
+                id="cancel-request-dialog-title"
+                className="text-base font-bold text-stone-900"
+              >
+                Xác nhận hủy yêu cầu khách hàng
+              </h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Mã yêu cầu:{' '}
+                <span className="font-mono font-semibold text-amber-900">
+                  #{request.requestCode}
+                </span>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+            aria-label="Đóng hộp thoại hủy yêu cầu"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4 text-xs">
+          <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3.5 space-y-1.5 text-stone-700">
+            <p>
+              Bạn có chắc chắn muốn hủy yêu cầu{' '}
+              <strong className="font-mono text-rose-800">{request.requestCode}</strong> của khách hàng{' '}
+              <strong className="text-stone-900">
+                {request.customerName || request.contactName || 'khách vãng lai'}
+              </strong>
+              ?
+            </p>
+            <p className="text-stone-600">
+              {hasDraftContract
+                ? 'Yêu cầu và hợp đồng nháp liên kết (chưa ký) sẽ chuyển sang trạng thái Đã hủy và không thể hoàn tác.'
+                : 'Trạng thái yêu cầu sẽ chuyển sang Đã hủy và không thể hoàn tác.'}
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="cancel-request-reason"
+              className="block text-xs font-semibold text-stone-700 mb-1.5"
+            >
+              Lý do hủy yêu cầu (không bắt buộc)
+            </label>
+            <textarea
+              id="cancel-request-reason"
+              rows={3}
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              disabled={loading}
+              placeholder="Ví dụ: Khách hàng thay đổi nhu cầu hoặc xưởng không đáp ứng quy cách..."
+              className="w-full rounded-lg border border-stone-300 p-2.5 text-xs text-stone-900 placeholder:text-stone-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 disabled:bg-stone-50"
+            />
+            <div className="mt-1 text-right text-[11px] font-mono text-stone-400">
+              {reason.length}/500
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-stone-200 bg-stone-50 px-6 py-3.5">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 transition hover:bg-stone-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+          >
+            Không hủy
+          </button>
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
+          >
+            {loading ? (
+              <RotateCw className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Ban className="h-3.5 w-3.5" />
+            )}
+            <span>{loading ? 'Đang hủy...' : 'Xác nhận hủy'}</span>
+          </button>
+        </div>
       </form>
     </div>
   );
 }
 
 // ─── Detail Modal (Quản lý bản thiết kế từng sản phẩm) ─────────
-function RequestDetailModal({ requestId, onClose, onUpdated }) {
+function RequestDetailModal({
+  requestId,
+  refreshKey = 0,
+  disableEscape = false,
+  onClose,
+  onUpdated,
+  onCancelRequest,
+}) {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     (async () => {
       try {
         const res = await getRequestById(requestId);
@@ -549,10 +714,11 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
     return () => {
       cancelled = true;
     };
-  }, [requestId]);
+  }, [requestId, refreshKey]);
 
   // Phím tắt Esc đóng Modal
   useEffect(() => {
+    if (disableEscape) return undefined;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         onClose();
@@ -560,7 +726,7 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [disableEscape, onClose]);
 
   const totalDesignImages = useMemo(() => {
     if (!detail) return 0;
@@ -620,6 +786,32 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
                   Ngày gửi: <span className="font-semibold text-stone-800">{formatDateTime(detail.createdAt || detail.createdate)}</span>
                 </div>
               </div>
+
+              {/* Thông báo khi yêu cầu đã hủy hoặc bị từ chối */}
+              {(detail.status === 'CANCELLED' || detail.status === 'REJECTED') && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3.5 space-y-1 text-xs text-rose-800">
+                  <p className="font-semibold text-rose-900 flex items-center gap-1.5">
+                    {detail.status === 'CANCELLED' ? (
+                      <Ban className="h-4 w-4 text-rose-700 shrink-0" />
+                    ) : (
+                      <XCircle className="h-4 w-4 text-rose-700 shrink-0" />
+                    )}
+                    <span>
+                      {detail.status === 'CANCELLED'
+                        ? 'Yêu cầu khách hàng này đã bị hủy.'
+                        : 'Yêu cầu khách hàng này đã bị từ chối.'}
+                    </span>
+                  </p>
+                  {detail.rejectReason && (
+                    <p className="pl-5 text-rose-800">
+                      <span className="font-semibold">
+                        {detail.status === 'CANCELLED' ? 'Lý do hủy:' : 'Lý do từ chối:'}
+                      </span>{' '}
+                      {detail.rejectReason}
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* Thông tin khách hàng & Yêu cầu */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -709,6 +901,7 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
                         index={idx}
                         requestId={requestId}
                         generalImages={detail.images}
+                        readOnly={TERMINAL_STATUSES.includes(detail.status)}
                         onUpdated={(newData) => {
                           if (newData) setDetail(newData);
                           if (onUpdated) onUpdated();
@@ -740,7 +933,19 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
         </div>
 
         {/* Footer modal */}
-        <div className="flex justify-end border-t border-stone-200 bg-stone-50 px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-stone-200 bg-stone-50 px-6 py-3.5">
+          <div>
+            {detail && !TERMINAL_STATUSES.includes(detail.status) && onCancelRequest && (
+              <button
+                type="button"
+                onClick={() => onCancelRequest(detail)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
+              >
+                <Ban className="h-3.5 w-3.5" />
+                <span>Hủy yêu cầu</span>
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -777,8 +982,11 @@ export function ManageCustomerRequestsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
-  // ── Detail modal ──
+  // ── Detail modal & Cancel dialog ──
   const [viewingId, setViewingId] = useState(null);
+  const [detailRefreshKey, setDetailRefreshKey] = useState(0);
+  const [cancellingRequest, setCancellingRequest] = useState(null);
+  const [cancelLoading, setCancelLoading] = useState(false);
 
   // ── Fetch (Cố định order_type: 'CUSTOM') ──
   const fetchRequests = useCallback(async (isRefresh = false) => {
@@ -843,7 +1051,34 @@ export function ManageCustomerRequestsPage() {
     setPage(1);
   };
 
-  // Lọc chỉ hiển thị các yêu cầu thuộc 4 trạng thái chủ xưởng quản lý
+  const handleCancelConfirm = async (reason) => {
+    if (!cancellingRequest || cancelLoading) return;
+    setCancelLoading(true);
+    try {
+      const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+      await cancelRequest(
+        cancellingRequest.requestId,
+        trimmedReason ? { reason: trimmedReason } : {}
+      );
+      toast.success(`Đã hủy yêu cầu ${cancellingRequest.requestCode} thành công.`);
+      const cancelledId = cancellingRequest.requestId;
+      setCancellingRequest(null);
+      if (viewingId === cancelledId) {
+        setDetailRefreshKey((prev) => prev + 1);
+      }
+      fetchRequests(false);
+    } catch (err) {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        'Không thể hủy yêu cầu khách hàng.';
+      toast.error(msg);
+    } finally {
+      setCancelLoading(false);
+    }
+  };
+
+  // Lọc chỉ hiển thị các yêu cầu thuộc trạng thái chủ xưởng quản lý
   const displayedRequests = useMemo(() => {
     return requests.filter((r) => OWNER_ALLOWED_STATUSES.includes(r.status));
   }, [requests]);
@@ -860,11 +1095,10 @@ export function ManageCustomerRequestsPage() {
       ['DRAFT', 'CONTRACT_CREATED'].includes(r.status)
     ).length;
     const converted = displayedRequests.filter((r) => r.status === 'CONVERTED').length;
-    const rejected = displayedRequests.filter((r) =>
-      ['REJECTED', 'CANCELLED'].includes(r.status)
-    ).length;
+    const rejected = displayedRequests.filter((r) => r.status === 'REJECTED').length;
+    const cancelled = displayedRequests.filter((r) => r.status === 'CANCELLED').length;
     const total = pagination.totalItems || displayedRequests.length;
-    return { total, designing, designed, draft, converted, rejected };
+    return { total, designing, designed, draft, converted, rejected, cancelled };
   }, [pagination.totalItems, displayedRequests]);
 
   const activeFilterCount = useMemo(() => {
@@ -926,6 +1160,7 @@ export function ManageCustomerRequestsPage() {
             { key: 'DRAFT', label: 'Chờ ký hợp đồng', count: stats?.draft ?? 0 },
             { key: 'CONVERTED', label: 'Đã chuyển đơn hàng', count: stats?.converted ?? 0 },
             { key: 'REJECTED', label: 'Đã từ chối', count: stats?.rejected ?? 0 },
+            { key: 'CANCELLED', label: 'Đã hủy', count: stats?.cancelled ?? 0 },
           ].map((tab) => {
             const isActive = statusFilter === tab.key;
             return (
@@ -1131,15 +1366,28 @@ export function ManageCustomerRequestsPage() {
                         <OrderRequestStatusBadge status={req.status} />
                       </td>
                       <td className="whitespace-nowrap py-3.5 pl-3 pr-4 text-center sm:pr-6">
-                        <button
-                          type="button"
-                          onClick={() => setViewingId(req.requestId)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-50 hover:text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
-                          title={`Xem chi tiết & gửi bản vẽ ${req.requestCode}`}
-                        >
-                          <Eye className="h-3.5 w-3.5 text-stone-500" />
-                          <span>Xem & Gửi thiết kế</span>
-                        </button>
+                        <div className="inline-flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setViewingId(req.requestId)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-50 hover:text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+                            title={`Xem chi tiết & gửi bản vẽ ${req.requestCode}`}
+                          >
+                            <Eye className="h-3.5 w-3.5 text-stone-500" />
+                            <span>Xem & Gửi thiết kế</span>
+                          </button>
+                          {!TERMINAL_STATUSES.includes(req.status) && (
+                            <button
+                              type="button"
+                              onClick={() => setCancellingRequest(req)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-600"
+                              title={`Hủy yêu cầu ${req.requestCode}`}
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              <span>Hủy</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1174,10 +1422,23 @@ export function ManageCustomerRequestsPage() {
       {viewingId && (
         <RequestDetailModal
           requestId={viewingId}
+          refreshKey={detailRefreshKey}
+          disableEscape={Boolean(cancellingRequest)}
           onClose={() => setViewingId(null)}
           onUpdated={() => fetchRequests(false)}
+          onCancelRequest={(reqDetail) => setCancellingRequest(reqDetail)}
         />
       )}
+
+      {/* ── 5. HỘP THOẠI XÁC NHẬN HỦY YÊU CẦU ───────────────── */}
+      <CancelRequestConfirmDialog
+        request={cancellingRequest}
+        loading={cancelLoading}
+        onConfirm={handleCancelConfirm}
+        onClose={() => {
+          if (!cancelLoading) setCancellingRequest(null);
+        }}
+      />
     </div>
   );
 }

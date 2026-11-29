@@ -44,6 +44,11 @@ const ManageCustomerRequestsPage = lazyNamed(
   "ManageCustomerRequestsPage"
 );
 
+const ManageCategoriesPage = lazyNamed(
+  () => import("../../pages/owner-pages/ManageCategoriesPage"),
+  "ManageCategoriesPage"
+);
+
 export const OwnerRouter = {
   path: "/owner",
   // Guard: phải đăng nhập VÀ có role OWNER
@@ -74,6 +79,10 @@ export const OwnerRouter = {
         {
           path: "products",
           element: <ManageProductsPage />,
+        },
+        {
+          path: "categories",
+          element: <ManageCategoriesPage />,
         },
         {
           path: "materials",
@@ -111,6 +120,10 @@ export const OwnerRouter = {
           path: "analytics",
           element: <ManageFinancialReportsPage />,
         },
+        {
+          path: "categories",
+          element: <ManageCategoriesPage />,
+        },          
       ],
     },
   ],

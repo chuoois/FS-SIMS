@@ -1,0 +1,4 @@
+$kind: http-request
+url: "{{baseUrl}}/api/material-exports/{{exportIdCancel}}"
+method: DELETE
+order: 21000

@@ -1,0 +1,29 @@
+$kind: http-request
+name: TC106 - createProductionOrder - Validation Fail (Missing order_id)
+url: "{{baseUrl}}/api/production-orders"
+method: POST
+headers:
+  Authorization: Bearer {{accessToken}}
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "planned_start": "2026-11-28",
+      "planned_end": "2026-12-10"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Status code is 400", function () {
+          pm.response.to.have.status(400);
+      });
+      pm.test("Response time is less than 2000ms", function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test("Response has valid JSON format", function () {
+          pm.response.to.be.json;
+      });
+    language: text/javascript
+examples: ./.resources/TC106 - createProductionOrder - Validation Fail (Missing order_i.resources/examples
+order: 13000

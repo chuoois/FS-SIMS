@@ -362,6 +362,7 @@ function toReceiptDTO(receipt) {
 
   return {
     receipt_id: Number(raw.receipt_id),
+    purchase_receipt_id: Number(raw.receipt_id),
     receipt_code: raw.receipt_code,
     supplier_id: raw.supplier_id ? Number(raw.supplier_id) : null,
     supplier_name: raw.supplier?.supplier_name || 'N/A',
@@ -404,6 +405,7 @@ function toReceiptDetailDTO(receipt) {
 
   return {
     receipt_id: Number(raw.receipt_id),
+    purchase_receipt_id: Number(raw.receipt_id),
     receipt_code: raw.receipt_code,
     receipt_date: raw.receipt_date,
     total_amount: Number(raw.total_amount || 0),

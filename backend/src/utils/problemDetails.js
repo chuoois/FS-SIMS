@@ -28,7 +28,7 @@ function buildProblemDetails({
 } = {}) {
   const resolvedStatus = Number(status) || 500;
   const { slug, title: defaultTitle } = getStatusMeta(resolvedStatus);
-  const baseUrl = process.env.CORS_ORIGIN || 'https://api.example.com';
+  const baseUrl = process.env.ERROR_TYPE_BASE_URL || process.env.CORS_ORIGIN || 'http://localhost:5173';
   const resolvedTraceId = traceId || req?.traceId || req?.get?.('x-trace-id') || randomUUID();
 
   return {

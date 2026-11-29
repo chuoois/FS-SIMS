@@ -1,0 +1,24 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/production-orders/9999"
+  method: GET
+  headers:
+    Authorization: Bearer {{accessToken}}
+response:
+  statusCode: 404
+  statusText: Not Found
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "type": "http://localhost:5173/errors/not-found",
+        "title": "Not Found",
+        "status": 404,
+        "detail": "Không tìm thấy lệnh gia công.",
+        "instance": "/api/production-orders/9999",
+        "traceId": "92837418-2948-4821-c192-847291847291",
+        "timestamp": "2026-11-27T06:38:25.215Z"
+      }
+order: 1000

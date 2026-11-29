@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{baseUrl}}/api/material-exports/{{exportId}}"
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+        "issue_date": "2026-11-26",
+        "status": "DRAFT",
+        "note": "Cập nhật số lượng"
+    }
+order: 15000

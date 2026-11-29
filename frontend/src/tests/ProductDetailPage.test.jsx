@@ -84,8 +84,8 @@ describe('ProductDetailPage quantity selector', () => {
 
     await screen.findByRole('heading', { name: 'Bàn ăn gỗ sồi' });
 
-    expect(screen.getByText('Đã đạt giới hạn tồn kho')).toBeInTheDocument();
+    expect(screen.getAllByText('Đã đạt giới hạn tồn kho')[0]).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Đã đạt giới hạn tồn kho' })).toBeDisabled();
-    expect(screen.getByRole('link', { name: 'Xem giỏ hàng' })).toHaveAttribute('href', '/cart');
+    expect(screen.getByRole('link', { name: 'Xem giỏ hàng' })).toHaveAttribute('href', '/my-cart');
   });
 });

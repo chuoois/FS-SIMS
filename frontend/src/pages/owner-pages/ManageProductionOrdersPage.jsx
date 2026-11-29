@@ -195,13 +195,25 @@ export const ManageProductionOrdersPage = () => {
       };
 
       const res = await getProductionOrders(params);
-      setProductionOrders(res?.productionOrders || []);
-      if (res?.pagination) {
-        setPagination(res.pagination);
+      const orders = res?.data || res?.productionOrders || [];
+      setProductionOrders(orders);
+      const paginationData = res?.meta || res?.pagination;
+      if (paginationData) {
+        setPagination({
+          currentPage: paginationData.currentPage || paginationData.page || 1,
+          totalPages: paginationData.totalPages || 1,
+          totalItems: paginationData.totalItems || paginationData.total || 0,
+          itemsPerPage: paginationData.itemsPerPage || paginationData.limit || pageSize,
+        });
       }
     } catch (err) {
       console.error('Lỗi khi tải danh sách lệnh gia công:', err);
-      toast.error('Không thể tải danh sách lệnh gia công');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể tải danh sách lệnh gia công';
+      toast.error(errorMsg);
     } finally {
       setLoading(false);
     }
@@ -286,7 +298,12 @@ export const ManageProductionOrdersPage = () => {
       loadMetadata();
     } catch (err) {
       console.error('Lỗi khi tạo lệnh gia công:', err);
-      toast.error(err.response?.data?.message || 'Không thể tạo lệnh gia công');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể tạo lệnh gia công';
+      toast.error(errorMsg);
     } finally {
       setSubmitting(false);
     }
@@ -299,7 +316,7 @@ export const ManageProductionOrdersPage = () => {
     setDetailLoading(true);
     try {
       const res = await getProductionOrderDetail(order.production_id);
-      const full = res?.productionOrder;
+      const full = res?.data || res?.productionOrder;
       if (full) {
         setDetailOrder((prev) => ({ ...prev, ...full }));
       }
@@ -339,7 +356,12 @@ export const ManageProductionOrdersPage = () => {
       fetchProductionOrders();
     } catch (err) {
       console.error('Lỗi khi gán trưởng nhóm:', err);
-      toast.error(err.response?.data?.message || 'Không thể gán trưởng nhóm');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể gán trưởng nhóm';
+      toast.error(errorMsg);
     } finally {
       setSubmitting(false);
     }
@@ -364,7 +386,12 @@ export const ManageProductionOrdersPage = () => {
       loadMetadata();
     } catch (err) {
       console.error('Lỗi khi hủy lệnh gia công:', err);
-      toast.error(err.response?.data?.message || 'Không thể hủy lệnh gia công');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể hủy lệnh gia công';
+      toast.error(errorMsg);
     } finally {
       setSubmitting(false);
     }
@@ -383,7 +410,7 @@ export const ManageProductionOrdersPage = () => {
     setIsImageModalOpen(true);
     try {
       const res = await getProductionOrderDetail(order.production_id);
-      const full = res?.productionOrder;
+      const full = res?.data || res?.productionOrder;
       if (full) {
         setDesignImages(full.designImages || []);
         setInspectionImages(full.inspectionImages || []);
@@ -394,7 +421,12 @@ export const ManageProductionOrdersPage = () => {
         }
       }
     } catch (err) {
-      toast.error('Không thể tải ảnh lệnh gia công');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể tải ảnh lệnh gia công';
+      toast.error(errorMsg);
     }
   };
 
@@ -459,14 +491,20 @@ export const ManageProductionOrdersPage = () => {
       setPendingDesignFiles([]);
       setPendingDesignPreviews([]);
       const refresh = await getProductionOrderDetail(imageModalOrder.production_id);
-      if (refresh?.productionOrder) {
-        setImageModalOrder(refresh.productionOrder);
-        setDesignImages(refresh.productionOrder.designImages || []);
-        setInspectionImages(refresh.productionOrder.inspectionImages || []);
+      const full = refresh?.data || refresh?.productionOrder;
+      if (full) {
+        setImageModalOrder(full);
+        setDesignImages(full.designImages || []);
+        setInspectionImages(full.inspectionImages || []);
       }
       fetchProductionOrders();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Không thể upload ảnh thiết kế');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể upload ảnh thiết kế';
+      toast.error(errorMsg);
     } finally {
       setUploadingDesign(false);
     }
@@ -498,7 +536,12 @@ export const ManageProductionOrdersPage = () => {
       setIsImageModalOpen(false);
       fetchProductionOrders();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Không thể cập nhật kết quả nghiệm thu');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể cập nhật kết quả nghiệm thu';
+      toast.error(errorMsg);
     } finally {
       setSubmitting(false);
     }

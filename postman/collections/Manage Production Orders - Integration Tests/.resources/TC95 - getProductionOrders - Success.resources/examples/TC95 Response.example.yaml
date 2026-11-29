@@ -1,0 +1,67 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/production-orders"
+  method: GET
+  headers:
+    Authorization: Bearer {{accessToken}}
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "status": 200,
+        "message": "Lấy danh sách lệnh gia công thành công",
+        "data": [
+          {
+            "production_id": 1,
+            "production_code": "PO-20261126-0001",
+            "production_type": "CUSTOM",
+            "order_id": 1,
+            "order_code": "ORD-202611-001",
+            "order_type": "CUSTOM",
+            "customer_name": "Phạm Minh Tuấn",
+            "order_status": "IN_PRODUCTION",
+            "status": "ASSIGNED",
+            "planned_start": "2026-11-28",
+            "planned_end": "2026-12-10",
+            "completed_date": null,
+            "assigned_to": 2,
+            "leader_name": "Lê Văn Hùng",
+            "leader_email": "staff@fssims.com",
+            "leader_phone": "0901000003",
+            "items": [
+              {
+                "production_item_id": 1,
+                "order_item_id": 1,
+                "product_id": null,
+                "item_name": "Bàn họp gỗ sồi tự nhiên 2m4",
+                "product_code": null,
+                "description": "Gỗ sồi Bắc Mỹ, sơn phủ bóng mờ PU",
+                "dimensions": "240 × 100 × 75 cm",
+                "length_cm": 240,
+                "width_cm": 100,
+                "height_cm": 75,
+                "quantity_planned": 1,
+                "quantity_done": 0,
+                "note": null
+              }
+            ],
+            "note": null,
+            "createby": "owner@fssims.com",
+            "modifieby": null,
+            "createdate": "2026-11-26T23:37:51.000Z",
+            "modifiedate": "2026-11-26T23:37:51.000Z"
+          }
+        ],
+        "meta": {
+          "page": 1,
+          "limit": 10,
+          "total": 1,
+          "totalPages": 1
+        }
+      }
+order: 1000

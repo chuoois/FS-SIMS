@@ -1,0 +1,5 @@
+$kind: collection
+description: Bộ sưu tập Postman Integration Test cho Màn hình Quản Lý Lệnh Gia Công (Manage Production Orders - Role OWNER) theo chuẩn SEP490.
+variables:
+  baseUrl: http://localhost:5000
+  accessToken: ""

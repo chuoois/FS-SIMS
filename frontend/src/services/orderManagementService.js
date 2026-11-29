@@ -75,6 +75,14 @@ export async function reviewOwnerRequest(id, payload) {
 }
 
 /**
+ * 7b. Owner hủy yêu cầu khách hàng (chuyển sang CANCELLED)
+ */
+export async function cancelOwnerRequest(id, payload = {}) {
+  const response = await api.post(`/order-management/owner/requests/${id}/cancel`, payload);
+  return response.data;
+}
+
+/**
  * 8. Lấy danh sách Tổ trưởng xưởng (LEADERSTAFF)
  */
 export async function getStaffLeaders() {

@@ -1,0 +1,28 @@
+$kind: http-request
+url: "{{baseUrl}}/api/production-orders/1/inspect"
+method: POST
+headers:
+  Authorization: Bearer {{accessToken}}
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "passed": false,
+      "rejectReason": "Bề mặt sơn phủ chưa đều màu, cần chà nhám và phun lại lớp bóng"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test("Response time is less than 2000ms", function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test("Response has valid JSON format", function () {
+          pm.response.to.be.json;
+      });
+    language: text/javascript
+examples: ./.resources/TC116 - ownerInspectProductionOrder (REJECTED) - Success.resources/examples
+order: 23000

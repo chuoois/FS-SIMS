@@ -274,6 +274,14 @@ export async function deleteRequestDesignImage(requestId, imageId) {
 }
 
 /**
+ * 20c. Chủ xưởng hủy yêu cầu khách hàng (chuyển sang CANCELLED)
+ */
+export async function cancelRequest(requestId, payload = {}) {
+  const response = await api.post(`/sale-orders/requests/${requestId}/cancel`, payload);
+  return response.data;
+}
+
+/**
  * 21. Thêm mới chất liệu (loại gỗ) trực tiếp từ form tạo/sửa yêu cầu
  */
 export async function createRequestMaterial(data) {

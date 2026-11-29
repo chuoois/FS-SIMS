@@ -13,7 +13,6 @@ const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 function validateCreateExportInput(data = {}) {
   const {
     issue_code,
-    production_id,
     issue_date,
     status = 'DRAFT',
     issued_by,
@@ -21,29 +20,19 @@ function validateCreateExportInput(data = {}) {
     items,
   } = data;
 
-  // 1. Kiểm tra lệnh gia công (production_id) - Không bắt buộc
-  let pId = null;
-  if (production_id !== undefined && production_id !== null && String(production_id).trim() !== '') {
-    const parsed = Number(production_id);
-    if (isNaN(parsed) || parsed <= 0) {
-      return { isValid: false, error: 'ID lệnh gia công không hợp lệ.' };
-    }
-    pId = parsed;
-  }
-
-  // 2. Kiểm tra ngày xuất kho (issue_date)
+  // 1. Kiểm tra ngày xuất kho (issue_date)
   if (!issue_date || typeof issue_date !== 'string' || !DATE_REGEX.test(issue_date.trim())) {
     return { isValid: false, error: 'Ngày xuất kho không hợp lệ. Định dạng yêu cầu là YYYY-MM-DD.' };
   }
 
-  // 3. Kiểm tra trạng thái phiếu
+  // 2. Kiểm tra trạng thái phiếu
   const validStatus = ['DRAFT', 'CONFIRMED'];
   const normStatus = String(status || 'DRAFT').toUpperCase();
   if (!validStatus.includes(normStatus)) {
     return { isValid: false, error: 'Trạng thái ban đầu chỉ có thể là DRAFT hoặc CONFIRMED.' };
   }
 
-  // 4. Kiểm tra mã phiếu nhập tay (nếu có truyền lên)
+  // 3. Kiểm tra mã phiếu nhập tay (nếu có truyền lên)
   let cleanIssueCode = null;
   if (issue_code !== undefined && issue_code !== null && String(issue_code).trim() !== '') {
     const trimmed = String(issue_code).trim().toUpperCase();
@@ -53,7 +42,7 @@ function validateCreateExportInput(data = {}) {
     cleanIssueCode = trimmed;
   }
 
-  // 5. Kiểm tra người xuất kho (issued_by)
+  // 4. Kiểm tra người xuất kho (issued_by)
   let cleanIssuedBy = null;
   if (issued_by !== undefined && issued_by !== null && String(issued_by).trim() !== '') {
     const uId = Number(issued_by);
@@ -63,7 +52,7 @@ function validateCreateExportInput(data = {}) {
     cleanIssuedBy = uId;
   }
 
-  // 6. Kiểm tra ghi chú
+  // 5. Kiểm tra ghi chú
   let cleanNote = null;
   if (note !== undefined && note !== null && String(note).trim() !== '') {
     const trimmed = String(note).trim();
@@ -73,7 +62,7 @@ function validateCreateExportInput(data = {}) {
     cleanNote = trimmed;
   }
 
-  // 7. Kiểm tra danh sách nguyên vật liệu xuất kho
+  // 6. Kiểm tra danh sách nguyên vật liệu xuất kho
   if (!items || !Array.isArray(items) || items.length === 0) {
     return { isValid: false, error: 'Phiếu xuất kho phải chứa ít nhất 1 loại nguyên vật liệu.' };
   }
@@ -133,7 +122,6 @@ function validateCreateExportInput(data = {}) {
     isValid: true,
     value: {
       issue_code: cleanIssueCode,
-      production_id: pId,
       issue_date: issue_date.trim(),
       status: normStatus,
       issued_by: cleanIssuedBy,
@@ -149,7 +137,6 @@ function validateCreateExportInput(data = {}) {
  */
 function validateUpdateExportInput(data = {}) {
   const {
-    production_id,
     issue_date,
     status,
     issued_by,
@@ -158,19 +145,6 @@ function validateUpdateExportInput(data = {}) {
   } = data;
 
   const result = {};
-
-  // 1. production_id (Không bắt buộc)
-  if (production_id !== undefined) {
-    if (production_id === null || String(production_id).trim() === '') {
-      result.production_id = null;
-    } else {
-      const pId = Number(production_id);
-      if (isNaN(pId) || pId <= 0) {
-        return { isValid: false, error: 'ID lệnh gia công không hợp lệ.' };
-      }
-      result.production_id = pId;
-    }
-  }
 
   // 2. issue_date
   if (issue_date !== undefined && issue_date !== null) {
@@ -285,7 +259,6 @@ function validateExportQueryParams(query = {}) {
   const {
     search,
     status,
-    production_id,
     from_date,
     to_date,
     page = 1,
@@ -305,14 +278,6 @@ function validateExportQueryParams(query = {}) {
   const normStatus = status ? String(status).toUpperCase() : 'ALL';
   const cleanStatus = validStatus.includes(normStatus) ? normStatus : 'ALL';
 
-  let cleanProductionId = 'ALL';
-  if (production_id && production_id !== 'ALL') {
-    const pId = Number(production_id);
-    if (!isNaN(pId) && pId > 0) {
-      cleanProductionId = pId;
-    }
-  }
-
   let cleanFromDate = null;
   if (from_date && typeof from_date === 'string' && DATE_REGEX.test(from_date.trim())) {
     cleanFromDate = from_date.trim();
@@ -326,7 +291,6 @@ function validateExportQueryParams(query = {}) {
   return {
     search: search ? String(search).trim() : '',
     status: cleanStatus,
-    production_id: cleanProductionId,
     from_date: cleanFromDate,
     to_date: cleanToDate,
     page: pageNum,
@@ -348,10 +312,8 @@ function toExportDTO(issue) {
 
   return {
     issue_id: raw.issue_id,
+    export_id: raw.issue_id,
     issue_code: raw.issue_code,
-    production_id: raw.production_id,
-    production_code: raw.productionOrder?.production_code || '—',
-    production_type: raw.productionOrder?.production_type || '—',
     issue_date: raw.issue_date,
     status: raw.status,
     issued_by: raw.issued_by,
@@ -390,29 +352,18 @@ function toExportDetailDTO(issue) {
 
   return {
     issue_id: raw.issue_id,
+    export_id: raw.issue_id,
     issue_code: raw.issue_code,
-    production_id: raw.production_id,
-    production_order: raw.productionOrder
-      ? {
-          production_id: raw.productionOrder.production_id,
-          production_code: raw.productionOrder.production_code,
-          production_type: raw.productionOrder.production_type,
-          status: raw.productionOrder.status,
-          planned_start: raw.productionOrder.planned_start,
-          planned_end: raw.productionOrder.planned_end,
-          note: raw.productionOrder.note,
-        }
-      : null,
     issue_date: raw.issue_date,
     status: raw.status,
     issued_by: raw.issued_by,
     issuer: raw.issuer
       ? {
-          user_account_id: raw.issuer.user_account_id,
-          full_name: raw.issuer.full_name,
-          email: raw.issuer.email,
-          phone_number: raw.issuer.phone_number,
-        }
+        user_account_id: raw.issuer.user_account_id,
+        full_name: raw.issuer.full_name,
+        email: raw.issuer.email,
+        phone_number: raw.issuer.phone_number,
+      }
       : null,
     note: raw.note,
     items,

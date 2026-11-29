@@ -27,6 +27,7 @@ const {
   updateSalesRequest,
   updateDesignFile,
   deleteDesignImage,
+  cancelRequest,
 } = require('../controllers/saleContractController');
 
 const {
@@ -128,6 +129,11 @@ router.delete(
   '/requests/:id/design/:imageId',
   requireRole('OWNER'),
   deleteDesignImage
+);
+router.post(
+  '/requests/:id/cancel',
+  requireRole('OWNER'),
+  cancelRequest
 );
 
 module.exports = router;

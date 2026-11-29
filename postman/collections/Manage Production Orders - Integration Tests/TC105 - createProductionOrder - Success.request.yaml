@@ -1,0 +1,30 @@
+$kind: http-request
+url: "{{baseUrl}}/api/production-orders"
+method: POST
+headers:
+  Authorization: Bearer {{accessToken}}
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "order_id": 2,
+      "planned_start": "2026-11-28",
+      "planned_end": "2026-12-10",
+      "assigned_to": 2
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Status code is 201", function () {
+          pm.response.to.have.status(201);
+      });
+      pm.test("Response time is less than 2000ms", function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test("Response has valid JSON format", function () {
+          pm.response.to.be.json;
+      });
+    language: text/javascript
+examples: ./.resources/TC105 - createProductionOrder - Success.resources/examples
+order: 12000

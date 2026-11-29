@@ -117,13 +117,19 @@ export const ManageSuppliersPage = () => {
         };
 
         const res = await getSuppliers(params);
-        setSuppliers(res?.data || []);
-        if (res?.pagination) {
-          setPagination(res.pagination);
+        setSuppliers(Array.isArray(res?.data) ? res.data : (res?.suppliers || []));
+        const meta = res?.meta || res?.pagination;
+        if (meta) {
+          setPagination({
+            currentPage: meta.page || meta.currentPage || 1,
+            totalPages: meta.totalPages || 1,
+            totalItems: meta.total ?? meta.totalItems ?? 0,
+            itemsPerPage: meta.limit || meta.itemsPerPage || 10,
+          });
         }
       } catch (error) {
         console.error('[fetchSuppliers]', error);
-        toast.error(error.response?.data?.message || 'Không thể tải danh sách nhà cung cấp');
+        toast.error(error.response?.data?.detail || error.response?.data?.message || 'Không thể tải danh sách nhà cung cấp');
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -173,10 +179,10 @@ export const ManageSuppliersPage = () => {
     setLoadingDetail(true);
     try {
       const res = await getSupplierDetail(supplier.supplier_id);
-      setDetailData(res?.supplier || null);
+      setDetailData(res?.data || res?.supplier || null);
     } catch (error) {
       console.error('[handleOpenDetail]', error);
-      toast.error(error.response?.data?.message || 'Lỗi khi tải chi tiết nhà cung cấp');
+      toast.error(error.response?.data?.detail || error.response?.data?.message || 'Lỗi khi tải chi tiết nhà cung cấp');
     } finally {
       setLoadingDetail(false);
     }
@@ -195,9 +201,10 @@ export const ManageSuppliersPage = () => {
     });
     try {
       const res = await getNextSupplierCode();
+      const code = res?.data?.nextCode || res?.nextCode || '';
       setCreateForm((prev) => ({
         ...prev,
-        supplier_code: res?.nextCode || '',
+        supplier_code: code,
       }));
     } catch {
       setCreateForm((prev) => ({
@@ -227,13 +234,13 @@ export const ManageSuppliersPage = () => {
 
     try {
       setSubmitting(true);
-      await createSupplier(createForm);
-      toast.success('Thêm nhà cung cấp mới thành công');
+      const res = await createSupplier(createForm);
+      toast.success(res?.message || 'Thêm nhà cung cấp mới thành công');
       setIsCreateOpen(false);
       fetchSuppliers();
     } catch (error) {
       console.error('[handleCreateSubmit]', error);
-      const msg = error.response?.data?.message || 'Lỗi khi thêm nhà cung cấp';
+      const msg = error.response?.data?.detail || error.response?.data?.message || 'Lỗi khi thêm nhà cung cấp';
       toast.error(msg);
     } finally {
       setSubmitting(false);
@@ -276,13 +283,13 @@ export const ManageSuppliersPage = () => {
 
     try {
       setSubmitting(true);
-      await updateSupplier(selectedSupplier.supplier_id, editForm);
-      toast.success('Cập nhật thông tin nhà cung cấp thành công');
+      const res = await updateSupplier(selectedSupplier.supplier_id, editForm);
+      toast.success(res?.message || 'Cập nhật thông tin nhà cung cấp thành công');
       setIsEditOpen(false);
       fetchSuppliers();
     } catch (error) {
       console.error('[handleEditSubmit]', error);
-      toast.error(error.response?.data?.message || 'Lỗi khi cập nhật nhà cung cấp');
+      toast.error(error.response?.data?.detail || error.response?.data?.message || 'Lỗi khi cập nhật nhà cung cấp');
     } finally {
       setSubmitting(false);
     }
@@ -298,8 +305,8 @@ export const ManageSuppliersPage = () => {
   const handleDeleteConfirm = async () => {
     try {
       setSubmitting(true);
-      await deleteSupplier(selectedSupplier.supplier_id);
-      toast.success('Xóa nhà cung cấp thành công');
+      const res = await deleteSupplier(selectedSupplier.supplier_id);
+      toast.success(res?.message || 'Xóa nhà cung cấp thành công');
       setIsDeleteOpen(false);
       fetchSuppliers();
     } catch (error) {
@@ -307,7 +314,7 @@ export const ManageSuppliersPage = () => {
       if (error.response?.status === 409) {
         setDeleteConflict(error.response.data);
       } else {
-        toast.error(error.response?.data?.message || 'Không thể xóa nhà cung cấp');
+        toast.error(error.response?.data?.detail || error.response?.data?.message || 'Không thể xóa nhà cung cấp');
       }
     } finally {
       setSubmitting(false);
@@ -318,15 +325,15 @@ export const ManageSuppliersPage = () => {
   const handleQuickDeactivate = async () => {
     try {
       setSubmitting(true);
-      await updateSupplier(selectedSupplier.supplier_id, { status: 'INACTIVE' });
+      const res = await updateSupplier(selectedSupplier.supplier_id, { status: 'INACTIVE' });
       toast.success(
-        `Đã chuyển nhà cung cấp '${selectedSupplier.supplier_name}' sang trạng thái Ngừng hoạt động`
+        res?.message || `Đã chuyển nhà cung cấp '${selectedSupplier.supplier_name}' sang trạng thái Ngừng hoạt động`
       );
       setIsDeleteOpen(false);
       fetchSuppliers();
     } catch (error) {
       console.error('[handleQuickDeactivate]', error);
-      toast.error(error.response?.data?.message || 'Lỗi khi cập nhật trạng thái');
+      toast.error(error.response?.data?.detail || error.response?.data?.message || 'Lỗi khi cập nhật trạng thái');
     } finally {
       setSubmitting(false);
     }
@@ -1131,7 +1138,7 @@ export const ManageSuppliersPage = () => {
                   <p className="font-bold text-rose-900 mb-1">
                     Cảnh báo ràng buộc toàn vẹn dữ liệu
                   </p>
-                  <p>{deleteConflict.message}</p>
+                  <p>{deleteConflict.detail || deleteConflict.message}</p>
                 </div>
 
                 <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-stone-600">

@@ -1,0 +1,32 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/production-orders"
+  method: POST
+  headers:
+    Authorization: Bearer {{accessToken}}
+    Content-Type: application/json
+  body:
+    type: text
+    content: |-
+      {
+        "planned_start": "2026-11-28",
+        "planned_end": "2026-12-10"
+      }
+response:
+  statusCode: 400
+  statusText: Bad Request
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "type": "http://localhost:5173/errors/bad-request",
+        "title": "Bad Request",
+        "status": 400,
+        "detail": "Vui lòng chọn đơn hàng để tạo lệnh gia công.",
+        "instance": "/api/production-orders",
+        "traceId": "91827491-3829-4721-e192-847291847222",
+        "timestamp": "2026-11-27T06:38:35.450Z"
+      }
+order: 1000

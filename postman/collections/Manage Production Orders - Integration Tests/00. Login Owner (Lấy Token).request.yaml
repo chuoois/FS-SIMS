@@ -1,0 +1,26 @@
+$kind: http-request
+url: "{{baseUrl}}/api/staff-auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "email": "owner@fssims.com",
+      "password": "12345678"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      const json = pm.response.json();
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+      if (json.data && json.data.accessToken) {
+          pm.collectionVariables.set("accessToken", json.data.accessToken);
+          console.log("Owner Access Token updated successfully!");
+      }
+    language: text/javascript
+examples: ./.resources/00. Login Owner (Lấy Token).resources/examples
+order: 1000

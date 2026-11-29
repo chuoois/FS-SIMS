@@ -81,44 +81,53 @@ describe('ManageSuppliersPage Component', () => {
     vi.clearAllMocks();
 
     supplierService.getSuppliers.mockResolvedValue({
-      message: 'Thành công',
+      status: 200,
+      message: 'Lấy danh sách nhà cung cấp thành công',
       data: mockSuppliers,
-      pagination: {
-        totalItems: 3,
+      meta: {
+        total: 3,
         totalPages: 1,
-        currentPage: 1,
-        itemsPerPage: 10,
+        page: 1,
+        limit: 10,
       },
     });
 
     supplierService.getNextSupplierCode.mockResolvedValue({
-      message: 'Thành công',
-      nextCode: 'NCC004',
+      status: 200,
+      message: 'Lấy mã nhà cung cấp tiếp theo thành công',
+      data: {
+        nextCode: 'NCC004',
+      },
     });
 
     supplierService.getSupplierDetail.mockImplementation(async (id) => {
       if (Number(id) === 1) {
-        return { message: 'Thành công', supplier: mockDetailWithReceipts };
+        return { status: 200, message: 'Thành công', data: mockDetailWithReceipts };
       }
       const found = mockSuppliers.find((s) => s.supplier_id === Number(id));
       return {
+        status: 200,
         message: 'Thành công',
-        supplier: { ...found, totalReceipts: 0, materialReceipts: [] },
+        data: { ...found, totalReceipts: 0, materialReceipts: [] },
       };
     });
 
     supplierService.createSupplier.mockResolvedValue({
-      message: 'Tạo nhà cung cấp thành công',
-      supplier: { supplier_id: 4, supplier_code: 'NCC004', supplier_name: 'Nhà cung cấp mới' },
+      status: 201,
+      message: 'Tạo nhà cung cấp mới thành công',
+      data: { supplier_id: 4, supplier_code: 'NCC004', supplier_name: 'Nhà cung cấp mới' },
     });
 
     supplierService.updateSupplier.mockResolvedValue({
-      message: 'Cập nhật nhà cung cấp thành công',
-      supplier: { ...mockSuppliers[0], supplier_name: 'Công ty Gỗ Hoàng Gia Đã Sửa' },
+      status: 200,
+      message: 'Cập nhật thông tin nhà cung cấp thành công',
+      data: { ...mockSuppliers[0], supplier_name: 'Công ty Gỗ Hoàng Gia Đã Sửa' },
     });
 
     supplierService.deleteSupplier.mockResolvedValue({
+      status: 200,
       message: 'Xóa nhà cung cấp thành công',
+      data: null,
     });
   });
 
@@ -361,6 +370,7 @@ describe('ManageSuppliersPage Component', () => {
       response: {
         status: 409,
         data: {
+          detail: 'Không thể xóa nhà cung cấp vì đã có 2 phiếu nhập kho liên quan.',
           message: 'Không thể xóa nhà cung cấp vì đã có 2 phiếu nhập kho liên quan.',
         },
       },

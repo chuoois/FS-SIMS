@@ -20,17 +20,20 @@ const {
   deleteDesignImage: deleteDesignImageModel,
   createSalesOrderRequest,
   updateSalesOrderRequest,
+  cancelOrderRequest: cancelOrderRequestModel,
 } = require('../models/SaleRequestModel');
 
 const { OrderRequest } = require('../models/OrderRequestModel');
+const { ApiError } = require('../utils/ApiError');
+const { buildSuccessResponse } = require('../utils/successResponse');
 
 const {
   validateCreateOfflineContractInput,
   validateSignContractInput,
   validateCreateSalesRequestInput,
+  validateCancelRequestInput,
   toContractDTO,
 } = require('../utils/saleOrderValidator');
-const { buildSuccessResponse } = require('../utils/successResponse');
 
 /**
  * DTO chuyển đổi OrderRequest sang JSON trả về FE
@@ -679,6 +682,42 @@ async function updateSalesRequest(req, res) {
   }
 }
 
+/**
+ * POST /api/sale-orders/requests/:id/cancel
+ * Chủ xưởng hủy yêu cầu khách hàng (chuyển sang CANCELLED)
+ */
+async function cancelRequest(req, res, next) {
+  try {
+    const validation = validateCancelRequestInput(req.params?.id, req.body);
+    if (!validation.isValid) {
+      return next(new ApiError(400, validation.error));
+    }
+
+    const cancelledBy = req.user?.email || req.user?.full_name || 'OWNER';
+    const request = await cancelOrderRequestModel(validation.value.requestId, {
+      reason: validation.value.reason,
+      cancelledBy,
+    });
+
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
+      message: 'Hủy yêu cầu khách hàng thành công.',
+      data: toRequestDTO(request),
+      req,
+    }));
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return next(error);
+    }
+    if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) {
+      return next(new ApiError(error.statusCode, error.detail || error.message));
+    }
+    const apiError = new ApiError(500, 'Lỗi máy chủ khi hủy yêu cầu khách hàng.');
+    apiError.cause = error;
+    return next(apiError);
+  }
+}
+
 module.exports = {
   toRequestDTO,
   createOfflineContract,
@@ -692,4 +731,5 @@ module.exports = {
   deleteDesignImage,
   createSalesRequest,
   updateSalesRequest,
+  cancelRequest,
 };

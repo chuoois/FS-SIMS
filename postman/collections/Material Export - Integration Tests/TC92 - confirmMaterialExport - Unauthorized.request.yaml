@@ -1,0 +1,4 @@
+$kind: http-request
+url: "{{baseUrl}}/api/material-exports/{{exportId}}/confirm"
+method: POST
+order: 17000
