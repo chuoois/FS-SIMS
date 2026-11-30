@@ -13,8 +13,15 @@ import {
 } from 'lucide-react';
 import { getMyOrderById, getMyOrderRequestById } from '../../services/customerOrderService';
 import { CustomerOrderStatusBadge, OrderRequestStatusBadge } from '../../components/common/StatusBadge';
-import { formatVND as formatVnd, formatDateVN as formatDate } from '../../utils/formatters';
-import { getProgress, statusHints } from '../../utils/orderProgress';
+import { formatVND, formatDateVN, formatOrderDisplayNote } from '../../utils/formatters';
+import {
+  formatDate,
+  formatVnd,
+  getProgress,
+  statusClasses,
+  statusHints,
+  statusNames,
+} from '../../constants/orderStatus';
 
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900';
@@ -61,27 +68,24 @@ const ProgressStepper = ({ status, isRequest }) => {
           >
             {index > 0 && (
               <span
-                className={`absolute right-1/2 top-4 h-0.5 w-full -translate-y-1/2 ${
-                  done || active ? 'bg-emerald-500' : 'bg-stone-200'
-                }`}
+                className={`absolute right-1/2 top-4 h-0.5 w-full -translate-y-1/2 ${done || active ? 'bg-emerald-500' : 'bg-stone-200'
+                  }`}
                 aria-hidden="true"
               />
             )}
             <span
-              className={`relative z-10 grid size-8 place-items-center rounded-full border-2 text-xs font-bold ${
-                done
-                  ? 'border-emerald-500 bg-emerald-500 text-white'
-                  : active
-                    ? 'border-orange-600 bg-white text-orange-600'
-                    : 'border-stone-200 bg-white text-stone-400'
-              }`}
+              className={`relative z-10 grid size-8 place-items-center rounded-full border-2 text-xs font-bold ${done
+                ? 'border-emerald-500 bg-emerald-500 text-white'
+                : active
+                  ? 'border-orange-600 bg-white text-orange-600'
+                  : 'border-stone-200 bg-white text-stone-400'
+                }`}
             >
               {done ? <Check className="size-4" aria-hidden="true" /> : index + 1}
             </span>
             <span
-              className={`mt-2 px-1 text-[11px] leading-tight sm:text-xs ${
-                active ? 'font-bold text-stone-900' : done ? 'text-stone-700' : 'text-stone-400'
-              }`}
+              className={`mt-2 px-1 text-[11px] leading-tight sm:text-xs ${active ? 'font-bold text-stone-900' : done ? 'text-stone-700' : 'text-stone-400'
+                }`}
             >
               {label}
             </span>
@@ -338,7 +342,7 @@ export const CustomerOrderDetailPage = () => {
                       </div>
                     )}
                     <div className="flex justify-between gap-4 border-t border-stone-200 pt-3">
-                      <dt className="font-bold text-stone-900">Giá sale báo</dt>
+                      <dt className="font-bold text-stone-900">Giá chốt chính thức</dt>
                       <dd className="font-bold text-stone-900">
                         {order.quotedPrice != null ? formatVnd(order.quotedPrice) : 'Chưa có'}
                       </dd>
@@ -438,11 +442,15 @@ export const CustomerOrderDetailPage = () => {
                       <span className="font-semibold text-stone-800">Mã hợp đồng:</span> {order.contractCode}
                     </p>
                   )}
-                  {order.note && (
-                    <p className="mt-4 border-t border-stone-200 pt-3 text-xs leading-5 text-stone-600">
-                      <span className="font-semibold text-stone-800">Ghi chú:</span> {order.note}
-                    </p>
-                  )}
+                  {(() => {
+                    const customerNote = formatOrderDisplayNote(order.note, { hideInternalTags: true });
+                    if (!customerNote) return null;
+                    return (
+                      <p className="mt-4 whitespace-pre-line border-t border-stone-200 pt-3 text-xs leading-5 text-stone-600">
+                        <span className="font-semibold text-stone-800">Ghi chú:</span> {customerNote}
+                      </p>
+                    );
+                  })()}
                 </section>
               </aside>
             </div>

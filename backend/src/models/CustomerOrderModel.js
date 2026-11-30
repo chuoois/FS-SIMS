@@ -13,7 +13,7 @@ const { OrderRequest } = require('./OrderRequestModel');
 const { OrderRequestItem } = require('./OrderRequestItemModel');
 const { OrderRequestImage } = require('./OrderRequestImageModel');
 const { CustomerOrderImage } = require('./CustomerOrderImageModel');
-const { buildOrderSettlementUpdate } = require('../utils/saleOrderValidator');
+const { stripInspectionImageTagsFromNote } = require('../utils/saleOrderValidator');
 
 const CustomerOrder = sequelize.define('CustomerOrder', {
   order_id: { type: DataTypes.BIGINT, allowNull: false, primaryKey: true, autoIncrement: true },
@@ -325,12 +325,12 @@ async function findOrderById(orderId) {
         },
         ...(CustomerOrder.associations?.inspectionImages
           ? [
-              {
-                model: CustomerOrderImage,
-                as: 'inspectionImages',
-                required: false,
-              },
-            ]
+            {
+              model: CustomerOrderImage,
+              as: 'inspectionImages',
+              required: false,
+            },
+          ]
           : []),
       ],
     });
@@ -455,14 +455,27 @@ async function getOrdersWithPagination({
   order_code,
   customer_name,
   sort = 'NEWEST',
+  excludeCancelled = false,
 } = {}) {
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
   const offset = (pageNum - 1) * limitNum;
 
+  if (excludeCancelled && status === 'CANCELLED') {
+    return {
+      orders: [],
+      totalItems: 0,
+      totalPages: 1,
+      currentPage: pageNum,
+      itemsPerPage: limitNum,
+    };
+  }
+
   const whereClause = {};
   if (status && status !== 'ALL') {
     whereClause.status = status;
+  } else if (excludeCancelled) {
+    whereClause.status = { [Op.ne]: 'CANCELLED' };
   }
   if (order_type && order_type !== 'ALL') {
     whereClause.order_type = order_type;
@@ -523,6 +536,15 @@ async function getOrdersWithPagination({
         as: 'staff',
         attributes: ['user_account_id', 'full_name'],
       },
+      ...(CustomerOrder.associations?.inspectionImages
+        ? [
+            {
+              model: CustomerOrderImage,
+              as: 'inspectionImages',
+              required: false,
+            },
+          ]
+        : []),
     ],
     order: orderOptions,
     limit: limitNum,
@@ -634,6 +656,15 @@ async function findCustomerOrderById(orderId, customerAccountId) {
         as: 'staff',
         attributes: ['user_account_id', 'full_name'],
       },
+      ...(CustomerOrder.associations?.inspectionImages
+        ? [
+            {
+              model: CustomerOrderImage,
+              as: 'inspectionImages',
+              required: false,
+            },
+          ]
+        : []),
     ],
   });
 }
@@ -665,20 +696,19 @@ const VALID_STATUSES = [
   'READY_TO_DELIVER',
   'DELIVERING',
   'COMPLETED',
-  'CANCELLED'
 ];
 
 const ALLOWED_NEXT_STATUSES = {
-  NEW: ['CONFIRMED', 'ASSIGNED', 'CANCELLED'],
-  CONFIRMED: ['IN_PRODUCTION', 'IN_PROGRESS', 'CANCELLED'],
-  ASSIGNED: ['IN_PRODUCTION', 'IN_PROGRESS', 'CANCELLED'],
-  IN_PRODUCTION: ['UNDER_INSPECTION', 'PENDING_APPROVAL', 'CANCELLED'],
-  IN_PROGRESS: ['UNDER_INSPECTION', 'PENDING_APPROVAL', 'CANCELLED'],
-  PROCESSING: ['UNDER_INSPECTION', 'CANCELLED'],
-  UNDER_INSPECTION: ['READY_TO_DELIVER', 'IN_PRODUCTION', 'IN_PROGRESS', 'CANCELLED'],
-  PENDING_APPROVAL: ['READY_TO_DELIVER', 'IN_PRODUCTION', 'IN_PROGRESS', 'CANCELLED'],
-  READY_TO_DELIVER: ['COMPLETED', 'DELIVERING', 'CANCELLED'],
-  DELIVERING: ['COMPLETED', 'READY_TO_DELIVER', 'CANCELLED'],
+  NEW: ['CONFIRMED', 'ASSIGNED'],
+  CONFIRMED: ['IN_PRODUCTION', 'IN_PROGRESS'],
+  ASSIGNED: ['IN_PRODUCTION', 'IN_PROGRESS'],
+  IN_PRODUCTION: ['UNDER_INSPECTION', 'PENDING_APPROVAL'],
+  IN_PROGRESS: ['UNDER_INSPECTION', 'PENDING_APPROVAL'],
+  PROCESSING: ['UNDER_INSPECTION'],
+  UNDER_INSPECTION: ['READY_TO_DELIVER', 'IN_PRODUCTION', 'IN_PROGRESS'],
+  PENDING_APPROVAL: ['READY_TO_DELIVER', 'IN_PRODUCTION', 'IN_PROGRESS'],
+  READY_TO_DELIVER: ['COMPLETED', 'DELIVERING'],
+  DELIVERING: ['COMPLETED', 'READY_TO_DELIVER'],
 };
 
 const NEXT_ORDER_STATUS = {
@@ -692,52 +722,21 @@ const NEXT_ORDER_STATUS = {
 };
 
 /**
- * Hủy đơn hàng (Owner / Sales / Customer)
- * Điều kiện: Đơn chưa COMPLETED và chưa CANCELLED
+ * Đơn hàng được tạo sau khi ký hợp đồng nên không hỗ trợ hủy
  */
-async function cancelOrder(orderId, { cancelledBy } = {}) {
-  const order = await CustomerOrder.findByPk(orderId);
-  if (!order) {
-    throw new Error('Không tìm thấy đơn hàng.');
-  }
-  if (order.status === 'COMPLETED') {
-    throw new Error('Không thể hủy đơn hàng đã hoàn thành.');
-  }
-  if (order.status === 'CANCELLED') {
-    throw new Error('Đơn hàng này đã được hủy trước đó.');
-  }
-
-  await order.update({
-    status: 'CANCELLED',
-    modifieby: cancelledBy || null,
-  });
-
-  // Hoàn lại tồn kho thực tế cho sản phẩm hàng sẵn (READY) nếu đơn bị hủy
-  if (order.contract_id) {
-    const contract = await Contract.findByPk(order.contract_id, {
-      include: [{ model: ContractItem, as: 'items' }],
-    });
-    if (contract?.items) {
-      for (const item of contract.items) {
-        if (item.product_id && item.quantity > 0) {
-          const prod = await Product.findByPk(item.product_id);
-          if (prod) {
-            await prod.increment('stock_quantity', { by: item.quantity });
-          }
-        }
-      }
-    }
-  }
-
-  return findOrderById(orderId);
+async function cancelOrder() {
+  throw new Error('Đơn hàng đã ký hợp đồng không thể hủy.');
 }
 
 /**
  * Cập nhật trạng thái đơn hàng (Owner)
- * Các trạng thái hợp lệ: NEW, CONFIRMED, IN_PRODUCTION, COMPLETED, CANCELLED
+ * Các trạng thái hợp lệ: NEW, CONFIRMED, IN_PRODUCTION, COMPLETED
  */
 async function updateOrderStatus(orderId, newStatus, { updatedBy } = {}) {
   const normalizedStatus = newStatus === 'PROCESSING' ? 'IN_PRODUCTION' : newStatus;
+  if (normalizedStatus === 'CANCELLED') {
+    throw new Error('Đơn hàng đã ký hợp đồng không thể hủy.');
+  }
   if (!VALID_STATUSES.includes(normalizedStatus)) {
     throw new Error(`Trạng thái "${newStatus}" không hợp lệ. Các trạng thái hợp lệ: ${VALID_STATUSES.join(', ')}.`);
   }
@@ -767,6 +766,19 @@ async function updateOrderStatus(orderId, newStatus, { updatedBy } = {}) {
   }
 
   await order.update(updateData);
+
+  if (normalizedStatus === 'COMPLETED') {
+    await syncProductionOrderStatusByOrderId(orderId, 'COMPLETED', {
+      updatedBy,
+      setCompletedDate: true,
+    });
+  } else if (normalizedStatus === 'IN_PRODUCTION') {
+    await syncProductionOrderStatusByOrderId(orderId, 'IN_PROGRESS', {
+      updatedBy,
+      allowedCurrentStatuses: ['ASSIGNED', 'SUBMITTED'],
+    });
+  }
+
   return findOrderById(orderId);
 }
 
@@ -822,7 +834,51 @@ async function assignLeaderToCustomerOrder(orderId, leaderId, { assignedBy, staf
   }
 
   await order.update(updatePayload);
+
+  await syncProductionOrderStatusByOrderId(orderId, 'IN_PROGRESS', {
+    updatedBy: assignedBy,
+    allowedCurrentStatuses: ['ASSIGNED'],
+  });
+
   return findOrderById(orderId);
+}
+
+/**
+ * Đồng bộ trạng thái lệnh gia công (production_order) theo tiến độ đơn hàng liên kết
+ */
+async function syncProductionOrderStatusByOrderId(
+  orderId,
+  newPoStatus,
+  { updatedBy, allowedCurrentStatuses, setCompletedDate = false } = {}
+) {
+  if (!orderId || !newPoStatus || typeof sequelize?.query !== 'function') return;
+  try {
+    const sets = ['status = :newStatus', 'modifiedate = NOW()'];
+    const replacements = { orderId, newStatus: newPoStatus };
+    if (updatedBy) {
+      sets.push('modifieby = :updatedBy');
+      replacements.updatedBy = String(updatedBy);
+    }
+    if (setCompletedDate) {
+      sets.push('completed_date = COALESCE(completed_date, CURDATE())');
+    } else if (newPoStatus === 'IN_PROGRESS' || newPoStatus === 'SUBMITTED') {
+      sets.push('completed_date = NULL');
+    }
+
+    let whereClause = 'order_id = :orderId';
+    if (Array.isArray(allowedCurrentStatuses) && allowedCurrentStatuses.length > 0) {
+      whereClause += ' AND status IN (:allowedCurrentStatuses)';
+      replacements.allowedCurrentStatuses = allowedCurrentStatuses;
+    } else {
+      whereClause += " AND status <> 'CANCELLED'";
+    }
+
+    await sequelize.query(`UPDATE production_order SET ${sets.join(', ')} WHERE ${whereClause}`, {
+      replacements,
+    });
+  } catch (err) {
+    console.warn('[syncProductionOrderStatusByOrderId] Không thể đồng bộ production_order:', err.message);
+  }
 }
 
 /**
@@ -871,6 +927,53 @@ async function leaderAcceptOrder(orderId, leaderId) {
     modifieby: String(leaderId),
   });
 
+  await syncProductionOrderStatusByOrderId(orderId, 'IN_PROGRESS', {
+    updatedBy: leaderId,
+    allowedCurrentStatuses: ['ASSIGNED'],
+  });
+
+  return findOrderById(orderId);
+}
+
+/**
+ * Leader cập nhật tiến độ / ghi chú xưởng
+ */
+async function leaderUpdateProgress(orderId, leaderId, { note, isCompleted } = {}) {
+  const order = await CustomerOrder.findByPk(orderId);
+  if (!order) {
+    throw new Error('Không tìm thấy đơn hàng.');
+  }
+  const isAllowed = await verifyLeaderOrderPermission(order, leaderId);
+  if (!isAllowed) {
+    throw new Error('Bạn không có quyền cập nhật tiến độ cho đơn hàng này.');
+  }
+  if (order.status !== 'IN_PRODUCTION') {
+    throw new Error('Chỉ có thể cập nhật tiến độ khi đơn đang ở trạng thái Đang gia công (IN_PRODUCTION).');
+  }
+
+  const dateStr = new Date().toLocaleDateString('vi-VN');
+  let newLine;
+  if (isCompleted === true) {
+    newLine = `[PRODUCTION_DONE - ${dateStr}]: Tổ trưởng đánh dấu hoàn thành sản xuất${note ? '. ' + String(note).trim() : ''}`;
+  } else {
+    newLine = `[PRODUCTION_PENDING - ${dateStr}]: Chưa hoàn thành${note ? '. Ghi chú: ' + String(note).trim() : ''}`;
+  }
+
+  // Giữ tối đa 490 ký tự để không tràn DB
+  const updatedNote = order.note
+    ? `${order.note}\n${newLine}`.slice(-490)
+    : newLine;
+
+  await order.update({
+    note: updatedNote,
+    modifieby: String(leaderId),
+  });
+
+  await syncProductionOrderStatusByOrderId(orderId, 'IN_PROGRESS', {
+    updatedBy: leaderId,
+    allowedCurrentStatuses: ['ASSIGNED'],
+  });
+
   return findOrderById(orderId);
 }
 
@@ -891,7 +994,8 @@ async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) 
   }
 
   const noteParts = [];
-  if (order.note) noteParts.push(order.note);
+  const cleanedExistingNote = stripInspectionImageTagsFromNote(order.note);
+  if (cleanedExistingNote) noteParts.push(cleanedExistingNote);
   if (note && String(note).trim()) {
     noteParts.push(`[Gửi nghiệm thu]: ${String(note).trim()}`);
   }
@@ -906,7 +1010,8 @@ async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) 
       throw err;
     }
     if (imgList.length > 0) {
-      // 1. Lưu vào bảng CustomerOrderImage
+      let savedToImageTable = false;
+      // 1. Lưu vào bảng CustomerOrderImage (tránh ghi URL ảnh vào cột note của đơn hàng)
       try {
         if (typeof CustomerOrderImage === 'function') {
           // Xóa ảnh nghiệm thu cũ của lần nộp trước (nếu là nộp lại) để tránh trùng lặp
@@ -924,13 +1029,16 @@ async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) 
             createby: String(leaderId),
           }));
           await CustomerOrderImage.bulkCreate(imageRecords);
+          savedToImageTable = true;
         }
       } catch (imgErr) {
         console.warn('[CustomerOrderModel.leaderSubmitInspection] Không thể lưu CustomerOrderImage:', imgErr.message);
       }
 
-      // 2. Fallback ghi vắn tắt vào note (chỉ khi note không quá dài)
-      noteParts.push(`[Ảnh nghiệm thu]: ${imgList.join(', ')}`);
+      // 2. Chỉ fallback vào note nếu không lưu được vào bảng CustomerOrderImage
+      if (!savedToImageTable) {
+        noteParts.push(`[Ảnh nghiệm thu]: ${imgList.join(', ')}`);
+      }
     }
   }
 
@@ -943,6 +1051,11 @@ async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) 
     status: 'UNDER_INSPECTION',
     note: updatedNote,
     modifieby: String(leaderId),
+  });
+
+  await syncProductionOrderStatusByOrderId(orderId, 'SUBMITTED', {
+    updatedBy: leaderId,
+    allowedCurrentStatuses: ['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED'],
   });
 
   return findOrderById(orderId);
@@ -967,18 +1080,31 @@ async function ownerInspectOrder(orderId, { passed, rejectReason, inspectedBy } 
       status: 'READY_TO_DELIVER',
       modifieby: inspectedBy || null,
     });
+    await syncProductionOrderStatusByOrderId(orderId, 'COMPLETED', {
+      updatedBy: inspectedBy,
+      setCompletedDate: true,
+    });
   } else {
     if (!rejectReason || !String(rejectReason).trim()) {
       throw new Error('Vui lòng nhập lý do từ chối nghiệm thu để Tổ trưởng xử lý lại.');
     }
-    const updatedNote = order.note
-      ? `${order.note}\n[Nghiệm thu KHÔNG ĐẠT - ${new Date().toLocaleDateString('vi-VN')}]: ${rejectReason}`
-      : `[Nghiệm thu KHÔNG ĐẠT]: ${rejectReason}`;
+    const cleanedBaseNote = stripInspectionImageTagsFromNote(order.note);
+    const rejectLine = `[Nghiệm thu KHÔNG ĐẠT - ${new Date().toLocaleDateString('vi-VN')}]: ${rejectReason}`;
+    let updatedNote = cleanedBaseNote
+      ? `${cleanedBaseNote}\n${rejectLine}`
+      : rejectLine;
+    if (updatedNote.length > 490) {
+      updatedNote = updatedNote.slice(-490);
+    }
 
     await order.update({
       status: 'IN_PRODUCTION',
       note: updatedNote,
       modifieby: inspectedBy || null,
+    });
+    await syncProductionOrderStatusByOrderId(orderId, 'IN_PROGRESS', {
+      updatedBy: inspectedBy,
+      allowedCurrentStatuses: ['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED'],
     });
   }
 
@@ -1039,6 +1165,11 @@ async function completeDelivery(
     modifieby: updatedBy || null,
   });
 
+  await syncProductionOrderStatusByOrderId(orderId, 'COMPLETED', {
+    updatedBy,
+    setCompletedDate: true,
+  });
+
   return findOrderById(orderId);
 }
 
@@ -1065,11 +1196,11 @@ async function getOrdersForLeader(leaderId, { search, search_by, order_code, cus
   // 2. Điều kiện: hoặc customer_order.assigned_to = leaderId hoặc order_id được gán trong production_order
   const assignedCondition = leaderOrderIds.length > 0
     ? {
-        [Op.or]: [
-          { assigned_to: leaderId },
-          { order_id: { [Op.in]: leaderOrderIds } },
-        ],
-      }
+      [Op.or]: [
+        { assigned_to: leaderId },
+        { order_id: { [Op.in]: leaderOrderIds } },
+      ],
+    }
     : { assigned_to: leaderId };
 
   const whereClause = {

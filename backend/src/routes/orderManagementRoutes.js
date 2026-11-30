@@ -8,7 +8,6 @@ const express = require('express');
 const {
   getOrders,
   getOrderDetail,
-  cancelOrder,
   updateOrderStatus,
   getOwnerRequests,
   getOwnerRequestDetail,
@@ -59,9 +58,6 @@ router.post('/orders/:id/inspect', requireRole('OWNER', 'SALES', 'ADMIN'), inspe
 // ── 6. Quản lý danh sách đơn hàng ────────────────────────────
 // GET /api/order-management
 router.get('/', requireRole('OWNER', 'SALES'), getOrders);
-
-// POST /api/order-management/:id/cancel
-router.post('/:id/cancel', requireRole('OWNER', 'SALES'), cancelOrder);
 
 // PATCH /api/order-management/:id/status
 router.patch('/:id/status', requireRole('OWNER'), updateOrderStatus);

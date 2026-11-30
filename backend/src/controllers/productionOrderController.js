@@ -61,16 +61,18 @@ function sendError(next, res, apiError) {
 
 /**
  * GET /api/production-orders
- * Lấy danh sách lệnh gia công có tìm kiếm, lọc trạng thái và phân trang
+ * Lấy danh sách lệnh gia công có tìm kiếm, lọc trạng thái, lọc loại và phân trang
  */
 async function getProductionOrders(req, res, next) {
   try {
-    const { page = 1, limit = 10, status, search } = req.query;
+    const { page = 1, limit = 10, status, production_type, order_type, search } = req.query;
 
     const result = await getAllProductionOrders({
       page: Number(page),
       limit: Number(limit),
       status,
+      production_type,
+      order_type,
       search,
     });
 
@@ -80,6 +82,7 @@ async function getProductionOrders(req, res, next) {
       limit: Number(result.itemsPerPage) || 10,
       total: Number(result.totalItems) || 0,
       totalPages: Number(result.totalPages) || 1,
+      ...(result.counts ? { counts: result.counts } : {}),
     };
 
     return res.status(200).json(

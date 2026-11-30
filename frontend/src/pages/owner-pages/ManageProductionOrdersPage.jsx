@@ -57,17 +57,54 @@ import {
   inspectProductionOrder,
 } from '../../services/productionOrderService';
 import { TablePagination } from '../../components/common/TablePagination';
-import { ProductionOrderStatusBadge } from '../../components/common/StatusBadge';
+import { ProductionOrderStatusBadge, PRODUCTION_ORDER_STATUS_MAP } from '../../components/common/StatusBadge';
 import { formatDateVN as formatDate } from '../../utils/formatters';
 
-// ─── Hằng số trạng thái & tab lọc ──────────────────────────
+// ─── Hằng số trạng thái & tab lọc (đồng bộ với Quản Lý Đơn Hàng) ───
 const STATUS_TABS = [
   { key: 'ALL', label: 'Tất cả lệnh' },
-  { key: 'DRAFT', label: 'Chờ sản xuất' },
+  { key: 'ASSIGNED', label: 'Chờ sản xuất' },
   { key: 'IN_PROGRESS', label: 'Đang gia công' },
+  { key: 'SUBMITTED', label: 'Chờ nghiệm thu' },
   { key: 'COMPLETED', label: 'Đã hoàn thành' },
   { key: 'CANCELLED', label: 'Đã hủy' },
 ];
+
+const PRODUCTION_TYPES = ['ALL', 'CUSTOM', 'READY', 'STOCK'];
+
+const PRODUCTION_TYPE_LABELS = {
+  CUSTOM: 'Đặt làm theo mẫu',
+  READY: 'Hàng sẵn có',
+  STOCK: 'Sản xuất kho',
+};
+
+function getEffectiveProductionStatus(order) {
+  const poStatus = String(order?.status || '').toUpperCase();
+  const linkedOrderStatus = String(order?.order_status || order?.orderStatus || '').toUpperCase();
+
+  if (poStatus === 'CANCELLED' || linkedOrderStatus === 'CANCELLED') {
+    return 'CANCELLED';
+  }
+  if (
+    poStatus === 'COMPLETED' ||
+    ['READY_TO_DELIVER', 'DELIVERING', 'COMPLETED'].includes(linkedOrderStatus)
+  ) {
+    return 'COMPLETED';
+  }
+  if (
+    poStatus === 'SUBMITTED' ||
+    ['UNDER_INSPECTION', 'PENDING_APPROVAL'].includes(linkedOrderStatus)
+  ) {
+    return 'SUBMITTED';
+  }
+  if (
+    poStatus === 'IN_PROGRESS' ||
+    (['IN_PRODUCTION', 'IN_PROGRESS', 'PROCESSING'].includes(linkedOrderStatus) && Boolean(order?.assigned_to))
+  ) {
+    return 'IN_PROGRESS';
+  }
+  return poStatus || 'ASSIGNED';
+}
 
 function normalizeImageUrlList(list) {
   if (!Array.isArray(list)) return [];
@@ -181,6 +218,8 @@ export const ManageProductionOrdersPage = () => {
   // Bộ lọc & Phân trang
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [productionTypeFilter, setProductionTypeFilter] = useState('ALL');
+  const [statusCounts, setStatusCounts] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [pagination, setPagination] = useState({
@@ -283,6 +322,7 @@ export const ManageProductionOrdersPage = () => {
         limit: pageSize,
         search: searchTerm.trim() || undefined,
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
+        production_type: productionTypeFilter !== 'ALL' ? productionTypeFilter : undefined,
       };
 
       const res = await getProductionOrders(params);
@@ -296,6 +336,9 @@ export const ManageProductionOrdersPage = () => {
           totalItems: paginationData.totalItems || paginationData.total || 0,
           itemsPerPage: paginationData.itemsPerPage || paginationData.limit || pageSize,
         });
+        setStatusCounts(paginationData.counts || null);
+      } else {
+        setStatusCounts(null);
       }
     } catch (err) {
       console.error('Lỗi khi tải danh sách lệnh gia công:', err);
@@ -308,7 +351,7 @@ export const ManageProductionOrdersPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, pageSize, searchTerm, statusFilter]);
+  }, [currentPage, pageSize, searchTerm, statusFilter, productionTypeFilter]);
 
   useEffect(() => {
     fetchProductionOrders();
@@ -325,15 +368,29 @@ export const ManageProductionOrdersPage = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [lightboxSrc]);
 
-  // Thống kê nhanh từ danh sách hiện tại
+  // Thống kê nhanh đồng bộ theo trạng thái hiệu lực / meta.counts
   const stats = useMemo(() => {
-    const total = pagination.totalItems || productionOrders.length;
-    const draft = productionOrders.filter((po) => po.status === 'DRAFT' || po.status === 'ASSIGNED').length;
-    const inProgress = productionOrders.filter((po) => po.status === 'IN_PROGRESS').length;
-    const completed = productionOrders.filter((po) => po.status === 'COMPLETED').length;
-    const cancelled = productionOrders.filter((po) => po.status === 'CANCELLED').length;
-    return { total, draft, inProgress, completed, cancelled };
-  }, [pagination.totalItems, productionOrders]);
+    const total = (statusCounts?.ALL ?? pagination.totalItems) || productionOrders.length;
+    const assigned =
+      statusCounts?.ASSIGNED ??
+      productionOrders.filter((po) => {
+        const s = getEffectiveProductionStatus(po);
+        return s === 'DRAFT' || s === 'ASSIGNED';
+      }).length;
+    const inProgress =
+      statusCounts?.IN_PROGRESS ??
+      productionOrders.filter((po) => getEffectiveProductionStatus(po) === 'IN_PROGRESS').length;
+    const submitted =
+      statusCounts?.SUBMITTED ??
+      productionOrders.filter((po) => getEffectiveProductionStatus(po) === 'SUBMITTED').length;
+    const completed =
+      statusCounts?.COMPLETED ??
+      productionOrders.filter((po) => getEffectiveProductionStatus(po) === 'COMPLETED').length;
+    const cancelled =
+      statusCounts?.CANCELLED ??
+      productionOrders.filter((po) => getEffectiveProductionStatus(po) === 'CANCELLED').length;
+    return { total, assigned, inProgress, submitted, completed, cancelled };
+  }, [pagination.totalItems, productionOrders, statusCounts]);
 
   // Làm mới dữ liệu
   const handleRefresh = async () => {
@@ -347,6 +404,7 @@ export const ManageProductionOrdersPage = () => {
   const handleResetFilters = () => {
     setSearchTerm('');
     setStatusFilter('ALL');
+    setProductionTypeFilter('ALL');
     setCurrentPage(1);
   };
 
@@ -714,7 +772,7 @@ export const ManageProductionOrdersPage = () => {
             </div>
           </div>
           <div className="mt-2 text-lg font-bold font-mono text-amber-900 sm:text-2xl">
-            {stats.draft}
+            {stats.assigned}
             <span className="ml-1.5 text-xs font-sans font-normal text-amber-700/70">chưa bắt đầu</span>
           </div>
           <div className="mt-1 text-[11px] text-amber-700/80">
@@ -757,53 +815,55 @@ export const ManageProductionOrdersPage = () => {
         </div>
       </section>
 
-      {/* ── 3. TABS TRẠNG THÁI (PILL TABS CÓ COUNT) ───────────── */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-stone-200 pb-3">
-        {STATUS_TABS.map((tab) => {
-          const isActive = statusFilter === tab.key;
-          let count = stats.total;
-          if (tab.key === 'DRAFT') count = stats.draft;
-          if (tab.key === 'IN_PROGRESS') count = stats.inProgress;
-          if (tab.key === 'COMPLETED') count = stats.completed;
-          if (tab.key === 'CANCELLED') count = stats.cancelled;
+      {/* ── 3. BỘ LỌC & TÌM KIẾM (ĐỒNG BỘ VỚI QUẢN LÝ ĐƠN HÀNG) ── */}
+      <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-xs space-y-4">
+        {/* Tabs trạng thái lệnh gia công */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-stone-100 pb-3">
+          {STATUS_TABS.map((tab) => {
+            const isActive = statusFilter === tab.key;
+            let count = stats.total;
+            if (tab.key === 'ASSIGNED' || tab.key === 'DRAFT') count = stats.assigned;
+            if (tab.key === 'IN_PROGRESS') count = stats.inProgress;
+            if (tab.key === 'SUBMITTED') count = stats.submitted;
+            if (tab.key === 'COMPLETED') count = stats.completed;
+            if (tab.key === 'CANCELLED') count = stats.cancelled;
 
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => {
-                setStatusFilter(tab.key);
-                setCurrentPage(1);
-              }}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${
-                isActive
-                  ? 'bg-stone-900 text-white font-semibold shadow-xs'
-                  : 'bg-white text-stone-600 border border-stone-200 hover:bg-stone-50 hover:text-stone-900'
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  setStatusFilter(tab.key);
+                  setCurrentPage(1);
+                }}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${
                   isActive
-                    ? 'bg-stone-800 text-stone-200'
-                    : 'bg-stone-100 text-stone-600'
+                    ? 'bg-stone-900 text-white font-semibold'
+                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
                 }`}
               >
-                {count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-medium ${
+                    isActive
+                      ? 'bg-stone-700 text-white'
+                      : 'bg-stone-200 text-stone-700'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-      {/* ── 4. THANH TÌM KIẾM & BỘ LỌC ────────────────────────── */}
-      <div className="rounded-xl border border-stone-200 bg-white p-3.5 shadow-xs">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {/* Thanh tìm kiếm & lọc loại gia công */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
             <input
               type="text"
-              placeholder="Tìm theo mã lệnh gia công, mã đơn hàng, tên khách..."
+              placeholder="Tìm theo mã lệnh gia công, mã đơn hàng, tên khách, tổ trưởng..."
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
@@ -814,8 +874,11 @@ export const ManageProductionOrdersPage = () => {
             {searchTerm && (
               <button
                 type="button"
-                onClick={() => setSearchTerm('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-stone-400 hover:text-stone-600"
+                onClick={() => {
+                  setSearchTerm('');
+                  setCurrentPage(1);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-stone-400 hover:text-stone-600 focus-visible:outline-none"
                 aria-label="Xóa từ khóa tìm kiếm"
               >
                 <X className="h-3.5 w-3.5" />
@@ -823,17 +886,37 @@ export const ManageProductionOrdersPage = () => {
             )}
           </div>
 
-          {(searchTerm || statusFilter !== 'ALL') && (
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-600 shadow-xs transition hover:bg-stone-50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
-            >
-              Xóa bộ lọc
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="w-full sm:w-52">
+              <select
+                aria-label="Lọc theo loại gia công"
+                value={productionTypeFilter}
+                onChange={(e) => {
+                  setProductionTypeFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full rounded-lg border border-stone-300 bg-white py-2 px-3 text-xs text-stone-700 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+              >
+                {PRODUCTION_TYPES.map((typeKey) => (
+                  <option key={typeKey} value={typeKey}>
+                    {typeKey === 'ALL' ? 'Tất cả loại lệnh' : PRODUCTION_TYPE_LABELS[typeKey]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {(searchTerm || statusFilter !== 'ALL' || productionTypeFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="rounded-lg border border-stone-300 px-3 py-2 text-xs font-medium text-stone-600 transition hover:bg-stone-50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+              >
+                Xóa bộ lọc
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* ── 5. BẢNG DANH SÁCH LỆNH GIA CÔNG ───────────────────── */}
       <div className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-xs">
@@ -875,10 +958,11 @@ export const ManageProductionOrdersPage = () => {
                 </tr>
               ) : (
                 productionOrders.map((order) => {
-                  const canAct = order.status !== 'COMPLETED' && order.status !== 'CANCELLED';
+                  const effectiveStatus = getEffectiveProductionStatus(order);
+                  const canAct = effectiveStatus !== 'COMPLETED' && effectiveStatus !== 'CANCELLED';
                   const isUnderInspection =
-                    order.order_status === 'UNDER_INSPECTION' ||
-                    order.status === 'UNDER_INSPECTION';
+                    effectiveStatus === 'SUBMITTED' ||
+                    order.order_status === 'UNDER_INSPECTION';
 
                   return (
                     <tr key={order.production_id} className="transition hover:bg-stone-50/70">
@@ -963,7 +1047,7 @@ export const ManageProductionOrdersPage = () => {
 
                       {/* Trạng thái */}
                       <td className="whitespace-nowrap px-3 py-3 text-center">
-                        <ProductionOrderStatusBadge status={order.status} />
+                        <ProductionOrderStatusBadge status={effectiveStatus} />
                       </td>
 
                       {/* Thao tác */}
@@ -1353,7 +1437,7 @@ export const ManageProductionOrdersPage = () => {
                     <h2 className="text-base font-bold text-stone-900 sm:text-lg">
                       Chi tiết lệnh gia công — <span className="font-mono text-amber-900">#{detailOrder.production_code}</span>
                     </h2>
-                    <ProductionOrderStatusBadge status={detailOrder.status} />
+                    <ProductionOrderStatusBadge status={getEffectiveProductionStatus(detailOrder)} />
                   </div>
                   <p className="text-xs text-stone-500 mt-0.5">
                     Hồ sơ quy cách sản phẩm gỗ, bản vẽ kỹ thuật và ảnh thành phẩm đối chiếu
@@ -1373,10 +1457,6 @@ export const ManageProductionOrdersPage = () => {
             {/* Nội dung chi tiết */}
             {(() => {
               const detailImgGroups = getOrderImageGroups(detailOrder);
-              const hasOrderLevelImages =
-                detailImgGroups.generalDesigns.length > 0 ||
-                detailImgGroups.generalInspections.length > 0 ||
-                Boolean(detailImgGroups.inspectionNote);
 
               return (
             <div className="p-6 space-y-5 max-h-[72vh] overflow-y-auto bg-stone-50/20 text-xs">
@@ -1447,60 +1527,6 @@ export const ManageProductionOrdersPage = () => {
                   </button>
                 </div>
               </div>
-
-              {/* Ảnh đối chiếu & nghiệm thu chung toàn lệnh */}
-              {hasOrderLevelImages && (
-                <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-xs space-y-3">
-                  <h3 className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                    <Camera className="h-4 w-4 text-amber-900" />
-                    <span>Ảnh đối chiếu toàn lệnh và phản hồi từ thợ</span>
-                  </h3>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="rounded-lg border border-amber-200 bg-amber-50/30 p-3 space-y-2">
-                      <span className="font-semibold text-amber-900 block">
-                        Bản vẽ kỹ thuật chung ({detailImgGroups.generalDesigns.length})
-                      </span>
-                      {detailImgGroups.generalDesigns.length > 0 ? (
-                        <OrderImageThumbnails
-                          urls={detailImgGroups.generalDesigns}
-                          labelPrefix="Bản vẽ chung"
-                          borderClass="border-amber-300 bg-white"
-                          sizeClass="h-14 w-14"
-                          gridClass="flex flex-wrap gap-2"
-                          onPreview={setLightboxSrc}
-                        />
-                      ) : (
-                        <p className="text-stone-400 italic">Không có bản vẽ chung cấp đơn hàng</p>
-                      )}
-                    </div>
-
-                    <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2">
-                      <span className="font-semibold text-stone-800 flex items-center gap-1">
-                        <Camera className="h-3.5 w-3.5 text-stone-600" />
-                        <span>Ảnh thành phẩm thợ gửi ({detailImgGroups.generalInspections.length})</span>
-                      </span>
-                      {detailImgGroups.inspectionNote && (
-                        <p className="rounded-md border border-stone-200 bg-white px-2.5 py-1.5 text-stone-700">
-                          <span className="font-semibold text-stone-900">Ghi chú của thợ:</span> {detailImgGroups.inspectionNote}
-                        </p>
-                      )}
-                      {detailImgGroups.generalInspections.length > 0 ? (
-                        <OrderImageThumbnails
-                          urls={detailImgGroups.generalInspections}
-                          labelPrefix="Ảnh thành phẩm thợ gửi"
-                          borderClass="border-stone-300 bg-white"
-                          sizeClass="h-14 w-14"
-                          gridClass="flex flex-wrap gap-2"
-                          onPreview={setLightboxSrc}
-                        />
-                      ) : (
-                        <p className="text-stone-400 italic">Chưa có ảnh thành phẩm chung cho toàn lệnh</p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
 
               {/* Danh sách sản phẩm trong lệnh */}
               <div className="space-y-3">
@@ -1752,7 +1778,7 @@ export const ManageProductionOrdersPage = () => {
                       <h2 className="text-base font-bold text-stone-900">
                         Hồ sơ ảnh & Nghiệm thu — <span className="font-mono text-amber-900">#{imageModalOrder.production_code}</span>
                       </h2>
-                      <ProductionOrderStatusBadge status={imageModalOrder.status} />
+                      <ProductionOrderStatusBadge status={getEffectiveProductionStatus(imageModalOrder)} />
                     </div>
                     <p className="text-xs text-stone-500 mt-0.5">
                       Đối chiếu bản vẽ thiết kế kỹ thuật với ảnh chụp thành phẩm thực tế từ thợ
@@ -2028,63 +2054,6 @@ export const ManageProductionOrdersPage = () => {
                 {/* Trường hợp 2: Xem toàn bộ các món */}
                 {activeImageTab === 'ALL' && (
                   <div className="space-y-4">
-                    {(modalImgGroups.generalDesigns.length > 0 ||
-                      orderLevelInspections.length > 0 ||
-                      Boolean(modalImgGroups.inspectionNote)) && (
-                      <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-xs space-y-3">
-                        <div className="flex items-center justify-between border-b border-stone-100 pb-2.5">
-                          <h3 className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                            <Camera className="h-4 w-4 text-amber-900" />
-                            <span>Hồ sơ ảnh chung toàn lệnh</span>
-                          </h3>
-                          {orderLevelInspections.length > 0 && (
-                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                              {orderLevelInspections.length} ảnh thợ gửi
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          <div className="rounded-lg bg-amber-50/30 border border-amber-200 p-3 space-y-2">
-                            <span className="font-semibold text-amber-900 block">
-                              Bản vẽ kỹ thuật chung ({modalImgGroups.generalDesigns.length})
-                            </span>
-                            {modalImgGroups.generalDesigns.length > 0 ? (
-                              <OrderImageThumbnails
-                                urls={modalImgGroups.generalDesigns}
-                                labelPrefix="Bản vẽ chung"
-                                borderClass="border-amber-300 bg-white"
-                                onPreview={setLightboxSrc}
-                              />
-                            ) : (
-                              <p className="text-stone-400 italic">Không có bản vẽ chung cấp đơn hàng</p>
-                            )}
-                          </div>
-
-                          <div className="rounded-lg bg-stone-50 border border-stone-200 p-3 space-y-2">
-                            <span className="font-semibold text-stone-800 block">
-                              Ảnh thành phẩm thợ gửi ({orderLevelInspections.length})
-                            </span>
-                            {modalImgGroups.inspectionNote && (
-                              <p className="rounded-md border border-stone-200 bg-white px-2.5 py-1.5 text-stone-700">
-                                <span className="font-semibold text-stone-900">Ghi chú của thợ:</span> {modalImgGroups.inspectionNote}
-                              </p>
-                            )}
-                            {orderLevelInspections.length > 0 ? (
-                              <OrderImageThumbnails
-                                urls={orderLevelInspections}
-                                labelPrefix="Ảnh thành phẩm thợ gửi"
-                                borderClass="border-stone-300 bg-white"
-                                onPreview={setLightboxSrc}
-                              />
-                            ) : (
-                              <p className="text-stone-400 italic">Chưa có ảnh thành phẩm từ thợ</p>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
                     <div className="flex items-center justify-between pb-1">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-stone-800 flex items-center gap-1.5">
                         <Layers className="h-4 w-4 text-amber-900" />
@@ -2095,17 +2064,68 @@ export const ManageProductionOrdersPage = () => {
                       </span>
                     </div>
 
-                    {itemsList.length === 0 && orderLevelInspections.length === 0 && modalImgGroups.generalDesigns.length === 0 && (
+                    {itemsList.length === 0 && orderLevelInspections.length === 0 && modalImgGroups.generalDesigns.length === 0 && !modalImgGroups.inspectionNote && (
                       <div className="rounded-xl border border-dashed border-stone-200 p-8 text-center text-stone-400 bg-white">
                         Chưa có ảnh thiết kế hoặc ảnh thành phẩm nào cho lệnh gia công này
+                      </div>
+                    )}
+
+                    {itemsList.length === 0 && (orderLevelInspections.length > 0 || modalImgGroups.generalDesigns.length > 0 || Boolean(modalImgGroups.inspectionNote)) && (
+                      <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-xs grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="rounded-lg bg-amber-50/30 border border-amber-200 p-3 space-y-2">
+                          <span className="font-bold text-amber-900 block">
+                            Bản vẽ kỹ thuật ({modalImgGroups.generalDesigns.length}):
+                          </span>
+                          {modalImgGroups.generalDesigns.length > 0 ? (
+                            <OrderImageThumbnails
+                              urls={modalImgGroups.generalDesigns}
+                              labelPrefix="Bản vẽ"
+                              borderClass="border-amber-300 bg-white"
+                              sizeClass="h-12 w-12"
+                              gridClass="flex flex-wrap gap-2"
+                              onPreview={setLightboxSrc}
+                            />
+                          ) : (
+                            <span className="text-stone-400 italic">Chưa có bản vẽ riêng</span>
+                          )}
+                        </div>
+
+                        <div className="rounded-lg bg-stone-50 border border-stone-200 p-3 space-y-2">
+                          <span className="font-bold text-stone-800 block">
+                            Ảnh thành phẩm thực tế ({orderLevelInspections.length}):
+                          </span>
+                          {modalImgGroups.inspectionNote && (
+                            <p className="rounded-md border border-stone-200 bg-white px-2.5 py-1.5 text-stone-700">
+                              <span className="font-semibold text-stone-900">Ghi chú của thợ:</span> {modalImgGroups.inspectionNote}
+                            </p>
+                          )}
+                          {orderLevelInspections.length > 0 ? (
+                            <OrderImageThumbnails
+                              urls={orderLevelInspections}
+                              labelPrefix="Thành phẩm"
+                              borderClass="border-stone-300 bg-white"
+                              sizeClass="h-12 w-12"
+                              gridClass="flex flex-wrap gap-2"
+                              onPreview={setLightboxSrc}
+                            />
+                          ) : (
+                            <span className="text-stone-400 italic">Chưa có ảnh thành phẩm</span>
+                          )}
+                        </div>
                       </div>
                     )}
 
                     {itemsList.map((it, idx) => {
                       const itemDesigns = it.designImages && it.designImages.length > 0
                         ? it.designImages
-                        : (it.imageUrl ? [it.imageUrl] : []);
+                        : (it.imageUrl ? [it.imageUrl] : modalImgGroups.generalDesigns);
                       const itemInspections = normalizeImageUrlList(it.inspectionImages);
+                      const sharedInspections = modalImgGroups.generalInspections.filter(
+                        (url) => !itemInspections.includes(url)
+                      );
+                      const effectiveInspections = [...itemInspections, ...sharedInspections];
+                      const isSharedInspection =
+                        itemInspections.length === 0 && sharedInspections.length > 0;
 
                       return (
                         <div
@@ -2146,7 +2166,7 @@ export const ManageProductionOrdersPage = () => {
                           </div>
 
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                            <div className="rounded-lg bg-amber-50/30 border border-amber-200 p-3 space-y-1">
+                            <div className="rounded-lg bg-amber-50/30 border border-amber-200 p-3 space-y-2">
                               <span className="font-bold text-amber-900 block">
                                 Bản vẽ kỹ thuật ({itemDesigns.length}):
                               </span>
@@ -2164,25 +2184,37 @@ export const ManageProductionOrdersPage = () => {
                               )}
                             </div>
 
-                            <div className="rounded-lg bg-stone-50 border border-stone-200 p-3 space-y-1">
-                              <span className="font-bold text-stone-800 block">
-                                Ảnh thành phẩm thực tế ({itemInspections.length}):
-                              </span>
-                              {itemInspections.length > 0 ? (
+                            <div className="rounded-lg bg-stone-50 border border-stone-200 p-3 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-stone-800 block">
+                                  Ảnh thành phẩm thực tế ({effectiveInspections.length}):
+                                </span>
+                                {isSharedInspection && (
+                                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
+                                    Theo hồ sơ chung
+                                  </span>
+                                )}
+                              </div>
+                              {modalImgGroups.inspectionNote && (
+                                <p className="rounded-md border border-stone-200 bg-white px-2.5 py-1.5 text-stone-700">
+                                  <span className="font-semibold text-stone-900">Ghi chú của thợ:</span> {modalImgGroups.inspectionNote}
+                                </p>
+                              )}
+                              {effectiveInspections.length > 0 ? (
                                 <OrderImageThumbnails
-                                  urls={itemInspections}
+                                  urls={effectiveInspections}
                                   labelPrefix="Thành phẩm"
                                   borderClass="border-stone-300 bg-white"
                                   sizeClass="h-12 w-12"
                                   gridClass="flex flex-wrap gap-2"
                                   onPreview={setLightboxSrc}
                                 />
-                              ) : orderLevelInspections.length > 0 ? (
-                                <span className="text-stone-600">
-                                  Xem {orderLevelInspections.length} ảnh thợ gửi ở mục Hồ sơ ảnh chung toàn lệnh phía trên
-                                </span>
                               ) : (
-                                <span className="text-stone-400 italic">Chưa có ảnh thành phẩm</span>
+                                <span className="text-stone-400 italic block">
+                                  {isOrderUnderInspection
+                                    ? 'Đã gửi chờ nghiệm thu (chưa đính kèm ảnh thành phẩm)'
+                                    : 'Chưa có ảnh thành phẩm'}
+                                </span>
                               )}
                             </div>
                           </div>
@@ -2203,10 +2235,9 @@ export const ManageProductionOrdersPage = () => {
                     </div>
                   ) : (
                     <p className="text-xs text-stone-500 italic">
-                      {imageModalOrder.order_status === 'READY_TO_DELIVER' ||
-                      imageModalOrder.status === 'COMPLETED'
-                        ? '✅ Đã nghiệm thu ĐẠT — Sản phẩm sẵn sàng xuất kho / giao khách'
-                        : `Trạng thái lệnh: ${imageModalOrder.status}`}
+                      {getEffectiveProductionStatus(imageModalOrder) === 'COMPLETED'
+                        ? 'Đã nghiệm thu ĐẠT — Sản phẩm sẵn sàng xuất kho / giao khách'
+                        : `Trạng thái lệnh: ${PRODUCTION_ORDER_STATUS_MAP[getEffectiveProductionStatus(imageModalOrder)]?.label || imageModalOrder.status}`}
                     </p>
                   )}
                 </div>

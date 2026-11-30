@@ -21,6 +21,8 @@ const {
   createSalesOrderRequest,
   updateSalesOrderRequest,
   cancelOrderRequest: cancelOrderRequestModel,
+  finalizeOrderRequestQuote: finalizeOrderRequestQuoteModel,
+  submitOrderRequestDesignAndQuote: submitOrderRequestDesignAndQuoteModel,
 } = require('../models/SaleRequestModel');
 
 const { OrderRequest } = require('../models/OrderRequestModel');
@@ -32,6 +34,8 @@ const {
   validateSignContractInput,
   validateCreateSalesRequestInput,
   validateCancelRequestInput,
+  validateFinalizeQuoteInput,
+  validateSubmitDesignAndQuoteInput,
   toContractDTO,
 } = require('../utils/saleOrderValidator');
 
@@ -60,9 +64,10 @@ function toRequestDTO(raw) {
     budgetMax: r.budget_max ? Number(r.budget_max) : null,
     expectedDate: r.expected_date,
     status: r.status,
-    quotedPrice: r.quoted_price ? Number(r.quoted_price) : null,
-    quotedAt: r.quoted_at,
-    approvedAt: r.approved_at,
+    quotedPrice: r.quoted_price != null ? Number(r.quoted_price) : null,
+    quotedAt: r.quoted_at || null,
+    designedAt: r.designed_at || null,
+    approvedAt: r.approved_at || null,
     staffNote: r.staff_note,
     rejectReason: r.reject_reason,
     assignedTo: r.assigned_to,
@@ -105,7 +110,11 @@ function toRequestDTO(raw) {
           const isOwner = Boolean(
             (createdBy && String(createdBy).toUpperCase().includes('OWNER')) ||
             (typeof url === 'string' && url.includes('design_files')) ||
-            (typeof img === 'object' && (img.imageType === 'OWNER_DESIGN' || img.isOwnerDesign))
+            (typeof img === 'object' && (
+              img.imageType === 'OWNER_DESIGN' ||
+              img.isOwnerDesign ||
+              String(img.image_type || img.imageType || '').toUpperCase() === 'DESIGN'
+            ))
           );
 
           return {
@@ -127,7 +136,11 @@ function toRequestDTO(raw) {
       const isOwner = Boolean(
         (createdBy && String(createdBy).toUpperCase().includes('OWNER')) ||
         (typeof url === 'string' && url.includes('design_files')) ||
-        (typeof img === 'object' && (img.imageType === 'OWNER_DESIGN' || img.isOwnerDesign))
+        (typeof img === 'object' && (
+          img.imageType === 'OWNER_DESIGN' ||
+          img.isOwnerDesign ||
+          String(img.image_type || img.imageType || '').toUpperCase() === 'DESIGN'
+        ))
       );
 
       return {
@@ -564,11 +577,11 @@ async function updateDesignFile(req, res) {
 
     return res.status(200).json({
       message: 'Tải lên bản vẽ thiết kế thành công và đã cập nhật trạng thái yêu cầu sang DESIGNED',
-      data: result,
+      data: toRequestDTO(result),
     });
   } catch (error) {
     console.error('[saleContractController.updateDesignFile]', error);
-    return res.status(500).json({
+    return res.status(error.statusCode || 500).json({
       message: error.message || 'Lỗi máy chủ khi cập nhật file thiết kế',
       error: error.message,
     });
@@ -589,14 +602,16 @@ async function deleteDesignImage(req, res) {
       return res.status(400).json({ message: 'Tham số không hợp lệ.' });
     }
 
-    await deleteDesignImageModel(requestId, imgId);
+    const deletedBy = req.user?.email || req.user?.full_name || 'OWNER';
+    const result = await deleteDesignImageModel(requestId, imgId, deletedBy);
 
     return res.status(200).json({
       message: 'Xóa ảnh thiết kế thành công',
+      data: toRequestDTO(result),
     });
   } catch (error) {
     console.error('[saleContractController.deleteDesignImage]', error);
-    return res.status(500).json({
+    return res.status(error.statusCode || 500).json({
       message: error.message || 'Lỗi máy chủ khi xóa ảnh thiết kế',
       error: error.message,
     });
@@ -672,13 +687,97 @@ async function updateSalesRequest(req, res) {
     console.error('[saleContractController.updateSalesRequest]', error);
     const statusCode = error.statusCode || (
       error.message?.includes('Không tìm thấy') ? 404 :
-      error.message?.includes('Không thể chỉnh sửa') ? 409 :
-      error.message?.includes('Chỉ cho phép') ? 400 : 500
+        error.message?.includes('Không thể chỉnh sửa') ? 409 :
+          error.message?.includes('Chỉ cho phép') ? 400 : 500
     );
     return res.status(statusCode).json({
       message: error.message || 'Lỗi máy chủ khi cập nhật yêu cầu thiết kế',
       error: error.message,
     });
+  }
+}
+
+/**
+ * PATCH /api/sale-orders/requests/:id/submit-design-quote
+ * Chủ xưởng gửi 1 lần toàn bộ bản thiết kế từng món + quy cách + đơn giá chốt + ghi chú
+ */
+async function submitDesignAndQuote(req, res, next) {
+  try {
+    const files = Array.isArray(req.files) ? req.files : [];
+    const validation = validateSubmitDesignAndQuoteInput(req.params?.id, req.body, files);
+    if (!validation.isValid) {
+      return next(new ApiError(400, validation.error));
+    }
+
+    const uploadedFiles = files.map((file, idx) => ({
+      requestItemId: validation.value.fileItemIds[idx],
+      imageUrl: file.path || file.url || file.secure_url,
+    }));
+
+    const designedBy = req.user?.user_account_id || req.user?.id || req.user?.sub;
+    const updatedBy = req.user?.email || req.user?.full_name || 'OWNER';
+
+    const request = await submitOrderRequestDesignAndQuoteModel(validation.value.requestId, {
+      items: validation.value.items,
+      uploadedFiles,
+      note: validation.value.note,
+      designedBy,
+      updatedBy,
+    });
+
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
+      message: 'Đã gửi bản thiết kế và chốt giá cuối cùng sang Sales thành công.',
+      data: toRequestDTO(request),
+      req,
+    }));
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return next(error);
+    }
+    if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) {
+      return next(new ApiError(error.statusCode, error.detail || error.message));
+    }
+    const apiError = new ApiError(500, 'Lỗi máy chủ khi gửi bản thiết kế và chốt giá yêu cầu.');
+    apiError.cause = error;
+    return next(apiError);
+  }
+}
+
+/**
+ * PATCH /api/sale-orders/requests/:id/quote
+ * Chủ xưởng chốt giá cuối cùng sau khi đã làm việc với khách hàng
+ */
+async function finalizeRequestQuote(req, res, next) {
+  try {
+    const validation = validateFinalizeQuoteInput(req.params?.id, req.body);
+    if (!validation.isValid) {
+      return next(new ApiError(400, validation.error));
+    }
+
+    const quotedBy = req.user?.email || req.user?.full_name || 'OWNER';
+    const request = await finalizeOrderRequestQuoteModel(validation.value.requestId, {
+      items: validation.value.items,
+      note: validation.value.note,
+      quotedBy,
+    });
+
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
+      message: 'Chốt giá cuối cùng cho yêu cầu thành công.',
+      data: toRequestDTO(request),
+      req,
+    }));
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return next(error);
+    }
+    if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) {
+      return next(new ApiError(error.statusCode, error.detail || error.message));
+    }
+    const apiError = new ApiError(500, 'Lỗi máy chủ khi chốt giá cuối cùng cho yêu cầu.');
+    apiError.cause = error;
+    return next(apiError);
   }
 }
 
@@ -729,6 +828,8 @@ module.exports = {
   convertRequestToContract,
   updateDesignFile,
   deleteDesignImage,
+  finalizeRequestQuote,
+  submitDesignAndQuote,
   createSalesRequest,
   updateSalesRequest,
   cancelRequest,

@@ -7,6 +7,8 @@
 const {
   extractOrderDesignContext,
   mapOrderItemDesignFields,
+  stripInspectionImageTagsFromNote,
+  extractInspectionImagesFromOrder,
 } = require('./saleOrderValidator');
 
 const VALID_STATUSES = [
@@ -21,7 +23,6 @@ const VALID_STATUSES = [
   'READY_TO_DELIVER',
   'DELIVERING',
   'COMPLETED',
-  'CANCELLED',
 ];
 
 const STATUS_LABELS = {
@@ -81,10 +82,17 @@ function validateUpdateStatusInput(data = {}) {
     trimmed = 'IN_PRODUCTION';
   }
 
+  if (trimmed === 'CANCELLED') {
+    return {
+      isValid: false,
+      error: 'Đơn hàng đã ký hợp đồng không thể hủy.',
+    };
+  }
+
   if (!VALID_STATUSES.includes(trimmed)) {
     return {
       isValid: false,
-      error: `Trạng thái "${trimmed}" không hợp lệ. Các trạng thái hợp lệ: NEW, CONFIRMED, IN_PRODUCTION, COMPLETED, CANCELLED.`,
+      error: `Trạng thái "${trimmed}" không hợp lệ. Các trạng thái hợp lệ: NEW, CONFIRMED, IN_PRODUCTION, COMPLETED.`,
     };
   }
 
@@ -103,15 +111,11 @@ function toOrderManagementDTO(raw) {
   let inspectionImages = [];
   let inspectionNote = null;
 
-  // 1. Ưu tiên lấy từ bảng customer_order_image (lọc rõ image_type = INSPECTION)
+  // 1. Lấy ảnh nghiệm thu (ưu tiên customer_order_image, fallback note) & gộp ảnh DESIGN
   const tableImages = order.inspectionImages || order.customerOrderImages || order.customerOrderImageOrderIdRecords;
-  if (Array.isArray(tableImages) && tableImages.length > 0) {
-    inspectionImages = tableImages
-      .filter((img) => !img.image_type || img.image_type === 'INSPECTION')
-      .map((img) => (typeof img === 'string' ? img : img.image_url))
-      .filter(Boolean);
+  inspectionImages = extractInspectionImagesFromOrder(order);
 
-    // Gộp thêm ảnh thiết kế lưu từ customer_order_image (nếu có) vào designContext.images
+  if (Array.isArray(tableImages) && tableImages.length > 0) {
     const extraDesignImages = tableImages
       .filter((img) => img.image_type === 'DESIGN')
       .map((img) => (typeof img === 'string' ? img : img.image_url))
@@ -125,18 +129,9 @@ function toOrderManagementDTO(raw) {
     }
   }
 
-  // 2. Fallback đọc từ note cũ nếu bảng chưa có ảnh (tương thích ngược đơn cũ)
+  // 2. Trích xuất ghi chú gửi nghiệm thu & lý do từ chối từ note gốc trước khi làm sạch
   if (order.note) {
-    if (inspectionImages.length === 0) {
-      const imgMatches = Array.from(
-        order.note.matchAll(/\[(?:Ảnh nghiệm thu|INSPECTION_IMAGES)\]:\s*([^\n\r]+)/gi)
-      );
-      const lastImgMatch = imgMatches[imgMatches.length - 1];
-      if (lastImgMatch && lastImgMatch[1]) {
-        inspectionImages = lastImgMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
-      }
-    }
-    const noteMatches = Array.from(order.note.matchAll(/\[Gửi nghiệm thu\]:\s*([^\n\r]+)/gi));
+    const noteMatches = Array.from(order.note.matchAll(/\[Gửi nghiệm thu\]:\s*([^\n\r[]+)/gi));
     const lastNoteMatch = noteMatches[noteMatches.length - 1];
     if (lastNoteMatch && lastNoteMatch[1]) {
       inspectionNote = lastNoteMatch[1].trim();
@@ -186,7 +181,7 @@ function toOrderManagementDTO(raw) {
     inspectionImages,
     inspectionNote,
     rejectReason,
-    note: order.note,
+    note: stripInspectionImageTagsFromNote(order.note),
     createdAt: order.createdate,
     updatedAt: order.modifiedate,
     images: designContext.images,

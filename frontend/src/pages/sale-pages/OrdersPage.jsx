@@ -38,6 +38,7 @@ import {
 } from '../../services/saleOrderService';
 import { TablePagination } from '../../components/common/TablePagination';
 import { CustomerOrderStatusBadge } from '../../components/common/StatusBadge';
+import { formatOrderDisplayNote } from '../../utils/formatters';
 
 const formatVND = (val) =>
   new Intl.NumberFormat('vi-VN', {
@@ -88,20 +89,39 @@ const isPdfUrl = (url = '') =>
   typeof url === 'string' &&
   (url.toLowerCase().includes('.pdf') || url.includes('/raw/upload/'));
 
-function parseOrderNote(note = '') {
-  if (!note || typeof note !== 'string') return { textLines: [], inspectionImages: [] };
-  const textLines = [];
+function parseOrderNote(note = '', extraInspectionImages = []) {
+  const seen = new Set();
   const inspectionImages = [];
-  note.split(/\r?\n/).forEach((line) => {
-    const trimmed = line.trim();
-    if (!trimmed) return;
-    const match = trimmed.match(/^\[Ảnh nghiệm thu\]:\s*(https?:\/\/\S+)/i);
-    if (match) {
-      inspectionImages.push(match[1]);
-    } else {
-      textLines.push(trimmed);
+  const addUrl = (raw) => {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      inspectionImages.push(trimmed);
     }
-  });
+  };
+
+  if (Array.isArray(extraInspectionImages)) {
+    extraInspectionImages.forEach((img) =>
+      addUrl(typeof img === 'string' ? img : (img?.imageUrl || img?.image_url))
+    );
+  }
+
+  if (typeof note === 'string' && note) {
+    const imgMatches = Array.from(
+      note.matchAll(/\[(?:Ảnh nghiệm thu|INSPECTION_IMAGES)\]:\s*([^\n\r[]+)/gi)
+    );
+    imgMatches.forEach((match) => {
+      if (!match?.[1]) return;
+      match[1]
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => /^https?:\/\//i.test(s))
+        .forEach(addUrl);
+    });
+  }
+
+  const cleanedText = formatOrderDisplayNote(note);
+  const textLines = cleanedText ? cleanedText.split('\n') : [];
   return { textLines, inspectionImages };
 }
 
@@ -845,7 +865,10 @@ export const OrdersPage = () => {
 
               {/* Ghi chú & Ảnh nghiệm thu */}
               {(() => {
-                const { textLines, inspectionImages } = parseOrderNote(selectedOrder.note);
+                const { textLines, inspectionImages } = parseOrderNote(
+                  selectedOrder.note,
+                  selectedOrder.inspectionImages
+                );
                 if (textLines.length === 0 && inspectionImages.length === 0 && !selectedOrder.requestDescription) return null;
                 return (
                   <div className="rounded-lg border border-stone-200 p-4 space-y-3">

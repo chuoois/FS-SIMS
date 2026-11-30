@@ -26,9 +26,16 @@ export const ROLE_NAMES = {
   [ROLES.CUSTOMER]: 'Khách hàng (Customer)',
 };
 
+/** Đường dẫn gốc (prefix) của khu vực dashboard theo vai trò nhân viên */
+export const STAFF_BASE_PATHS = {
+  [ROLES.OWNER]: '/owner',
+  [ROLES.SALES]: '/sale',
+  [ROLES.LEADERSTAFF]: '/staff-leader',
+};
+
 /** Đường dẫn mặc định sau khi nhân viên đăng nhập */
 export const STAFF_DEFAULT_REDIRECTS = {
-  [ROLES.OWNER]: '/owner',
+  [ROLES.OWNER]: '/owner/financial-reports',
   [ROLES.SALES]: '/sale',
   [ROLES.LEADERSTAFF]: '/staff-leader',
 };
@@ -38,9 +45,14 @@ export function isStaffRole(roleId) {
   return STAFF_ROLES.includes(Number(roleId));
 }
 
+/** Lấy đường dẫn gốc dashboard theo vai trò nhân viên */
+export function getStaffBasePath(roleId) {
+  return STAFF_BASE_PATHS[Number(roleId)] || STAFF_BASE_PATHS[ROLES.OWNER];
+}
+
 /** Lấy đường dẫn chuyển hướng cho nhân viên theo role */
 export function getStaffRedirectPath(roleId) {
-  return STAFF_DEFAULT_REDIRECTS[Number(roleId)] || '/owner';
+  return STAFF_DEFAULT_REDIRECTS[Number(roleId)] || STAFF_DEFAULT_REDIRECTS[ROLES.OWNER];
 }
 
 /** Lấy tên hiển thị vai trò */

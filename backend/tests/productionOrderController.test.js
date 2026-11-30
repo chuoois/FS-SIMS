@@ -50,6 +50,12 @@ const {
 } = require('../src/controllers/productionOrderController');
 
 const { ApiError } = require('../src/utils/ApiError');
+const {
+  normalizeProductionStatusFilter,
+  resolveEffectiveProductionStatus,
+} = require('../src/utils/productionOrderValidator');
+const { toOrderManagementDTO } = require('../src/utils/orderManagementValidator');
+const { stripInspectionImageTagsFromNote } = require('../src/utils/saleOrderValidator');
 
 function createResponse() {
   const res = {
@@ -130,6 +136,78 @@ describe('productionOrderController Unit Tests', () => {
 
       expect(next).toHaveBeenCalledWith(expect.any(ApiError));
       expect(next.mock.calls[0][0].statusCode).toBe(500);
+    });
+
+    it('forwards status, production_type, search and includes meta.counts when returned', async () => {
+      getAllProductionOrders.mockResolvedValue({
+        productionOrders: [
+          {
+            production_id: 2,
+            production_code: 'PO-202611-0002',
+            production_type: 'CUSTOM',
+            status: 'ASSIGNED',
+            assigned_to: 10,
+            customerOrder: { order_code: 'ORD-002', status: 'UNDER_INSPECTION', contact_name: 'Tuấn' },
+          },
+        ],
+        totalItems: 1,
+        totalPages: 1,
+        currentPage: 1,
+        itemsPerPage: 10,
+        counts: { ALL: 5, ASSIGNED: 1, IN_PROGRESS: 2, SUBMITTED: 1, COMPLETED: 1, CANCELLED: 0 },
+      });
+
+      const req = createRequest({
+        query: { page: '1', limit: '10', status: 'SUBMITTED', production_type: 'CUSTOM', search: 'ORD-002' },
+      });
+      const res = createResponse();
+
+      await getProductionOrders(req, res, next);
+
+      expect(getAllProductionOrders).toHaveBeenCalledWith({
+        page: 1,
+        limit: 10,
+        status: 'SUBMITTED',
+        production_type: 'CUSTOM',
+        order_type: undefined,
+        search: 'ORD-002',
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: [
+            expect.objectContaining({
+              production_id: 2,
+              status: 'SUBMITTED',
+              order_status: 'UNDER_INSPECTION',
+            }),
+          ],
+          meta: expect.objectContaining({
+            counts: expect.objectContaining({ ALL: 5, SUBMITTED: 1 }),
+          }),
+        })
+      );
+    });
+  });
+
+  describe('productionOrderValidator status helpers', () => {
+    it('normalizes status filter aliases matching Order Management', () => {
+      expect(normalizeProductionStatusFilter('DRAFT')).toBe('ASSIGNED');
+      expect(normalizeProductionStatusFilter('IN_PRODUCTION')).toBe('IN_PROGRESS');
+      expect(normalizeProductionStatusFilter('UNDER_INSPECTION')).toBe('SUBMITTED');
+      expect(normalizeProductionStatusFilter('READY_TO_DELIVER')).toBe('COMPLETED');
+      expect(normalizeProductionStatusFilter('DELIVERING')).toBe('COMPLETED');
+      expect(normalizeProductionStatusFilter('CANCELLED')).toBe('CANCELLED');
+      expect(normalizeProductionStatusFilter('ALL')).toBe('ALL');
+    });
+
+    it('resolves effective production status accurately from linked order status', () => {
+      expect(resolveEffectiveProductionStatus('ASSIGNED', 'IN_PRODUCTION', null)).toBe('ASSIGNED');
+      expect(resolveEffectiveProductionStatus('ASSIGNED', 'IN_PRODUCTION', 10)).toBe('IN_PROGRESS');
+      expect(resolveEffectiveProductionStatus('ASSIGNED', 'UNDER_INSPECTION', 10)).toBe('SUBMITTED');
+      expect(resolveEffectiveProductionStatus('ASSIGNED', 'READY_TO_DELIVER', 10)).toBe('COMPLETED');
+      expect(resolveEffectiveProductionStatus('CANCELLED', 'CONFIRMED', 10)).toBe('CANCELLED');
+      expect(resolveEffectiveProductionStatus('ASSIGNED', 'CANCELLED', 10)).toBe('CANCELLED');
     });
   });
 
@@ -607,6 +685,22 @@ describe('productionOrderController Unit Tests', () => {
         'https://example.com/photo1.jpg',
         'https://example.com/photo2.jpg',
       ]);
+      expect(payload.orderDetail.note).toBeNull();
+    });
+
+    it('sanitizes [Ảnh nghiệm thu] URLs from order note while preserving inspectionImages and rejectReason', () => {
+      const dto = toOrderManagementDTO({
+        order_id: 203,
+        order_code: 'ORD-202611-0003',
+        status: 'IN_PRODUCTION',
+        note: '[Ảnh nghiệm thu]: https://res.cloudinary.com/demo/1.png, https://res.cloudinary.com/demo/2.png [Nghiệm thu KHÔNG ĐẠT - 30/11/2026]: Lỗi [Ảnh nghiệm thu]: https://res.cloudinary.com/demo/3.png',
+        inspectionImages: [],
+      });
+
+      expect(dto.inspectionImages).toEqual(['https://res.cloudinary.com/demo/3.png']);
+      expect(dto.rejectReason).toBe('Lỗi');
+      expect(dto.note).toBe('[Nghiệm thu KHÔNG ĐẠT - 30/11/2026]: Lỗi');
+      expect(stripInspectionImageTagsFromNote(dto.note)).toBe('[Nghiệm thu KHÔNG ĐẠT - 30/11/2026]: Lỗi');
     });
   });
 

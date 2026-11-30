@@ -19,6 +19,10 @@ jest.mock('../src/models/SaleRequestModel', () => ({
   cancelOrderRequest: jest.fn(),
   createSalesOrderRequest: jest.fn(),
   updateSalesOrderRequest: jest.fn(),
+  updateDesignFile: jest.fn(),
+  deleteDesignImage: jest.fn(),
+  finalizeOrderRequestQuote: jest.fn(),
+  submitOrderRequestDesignAndQuote: jest.fn(),
 }));
 
 jest.mock('../src/models/OrderRequestModel', () => ({
@@ -39,6 +43,10 @@ const {
   cancelOrderRequest: cancelOrderRequestModel,
   createSalesOrderRequest: createSalesOrderRequestModel,
   updateSalesOrderRequest: updateSalesOrderRequestModel,
+  updateDesignFile: updateDesignFileModel,
+  deleteDesignImage: deleteDesignImageModel,
+  finalizeOrderRequestQuote: finalizeOrderRequestQuoteModel,
+  submitOrderRequestDesignAndQuote: submitOrderRequestDesignAndQuoteModel,
 } = require('../src/models/SaleRequestModel');
 
 const { OrderRequest } = require('../src/models/OrderRequestModel');
@@ -54,6 +62,10 @@ const {
   cancelRequest,
   createSalesRequest,
   updateSalesRequest,
+  updateDesignFile,
+  deleteDesignImage,
+  finalizeRequestQuote,
+  submitDesignAndQuote,
 } = require('../src/controllers/saleContractController');
 
 function createResponse() {
@@ -811,6 +823,298 @@ describe('saleContractController', () => {
           message: expect.stringContaining('Không thể chỉnh sửa yêu cầu'),
         })
       );
+    });
+  });
+
+  describe('updateDesignFile & deleteDesignImage', () => {
+    test('updateDesignFile returns normalized toRequestDTO with camelCase item images immediately', async () => {
+      const req = createRequest({
+        params: { id: '501' },
+        body: { request_item_id: '101', description: 'Gỗ sồi sơn PU mờ' },
+        file: { path: 'https://res.cloudinary.com/demo/image/upload/v1/design_files/banve.jpg' },
+        user: { user_account_id: 1, email: 'owner@fssims.com' },
+      });
+      const res = createResponse();
+
+      updateDesignFileModel.mockResolvedValue({
+        request_id: 501,
+        request_code: 'REQ-WOOD-202611-001',
+        order_type: 'CUSTOM',
+        status: 'DESIGNED',
+        contact_name: 'Trần Văn Long',
+        items: [
+          {
+            request_item_id: 101,
+            item_name: 'Bàn họp gỗ sồi',
+            quantity: 1,
+            description: 'Gỗ sồi sơn PU mờ',
+            images: [
+              {
+                request_image_id: 901,
+                request_item_id: 101,
+                image_url: 'https://res.cloudinary.com/demo/image/upload/v1/design_files/banve.jpg',
+                image_type: 'DESIGN',
+                createby: 'owner@fssims.com',
+              },
+            ],
+          },
+        ],
+        images: [],
+      });
+
+      await updateDesignFile(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            requestId: 501,
+            requestCode: 'REQ-WOOD-202611-001',
+            status: 'DESIGNED',
+            items: [
+              expect.objectContaining({
+                requestItemId: 101,
+                itemName: 'Bàn họp gỗ sồi',
+                images: [
+                  expect.objectContaining({
+                    imageId: 901,
+                    imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/design_files/banve.jpg',
+                    isOwnerDesign: true,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        })
+      );
+    });
+
+    test('deleteDesignImage returns updated normalized toRequestDTO', async () => {
+      const req = createRequest({
+        params: { id: '501', imageId: '901' },
+        user: { email: 'owner@fssims.com' },
+      });
+      const res = createResponse();
+
+      deleteDesignImageModel.mockResolvedValue({
+        request_id: 501,
+        request_code: 'REQ-WOOD-202611-001',
+        status: 'DESIGNED',
+        items: [{ request_item_id: 101, item_name: 'Bàn họp gỗ sồi', quantity: 1, images: [] }],
+        images: [],
+      });
+
+      await deleteDesignImage(req, res);
+
+      expect(deleteDesignImageModel).toHaveBeenCalledWith(501, 901, 'owner@fssims.com');
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'Xóa ảnh thiết kế thành công',
+          data: expect.objectContaining({
+            requestId: 501,
+            items: [expect.objectContaining({ requestItemId: 101, images: [] })],
+          }),
+        })
+      );
+    });
+  });
+
+  describe('finalizeRequestQuote', () => {
+    test('OWNER finalizes quote and returns standardized 200 DTO', async () => {
+      const req = createRequest({
+        params: { id: '501' },
+        body: {
+          items: [{ requestItemId: 101, unitPrice: 18500000 }],
+          note: 'Đã thống nhất gỗ sồi tự nhiên với khách.',
+        },
+        user: { sub: 1, email: 'owner@fssims.com', full_name: 'Owner' },
+        originalUrl: '/api/sale-orders/requests/501/quote',
+        traceId: 'trace-quote-501',
+      });
+      const res = createResponse();
+      const next = jest.fn();
+
+      finalizeOrderRequestQuoteModel.mockResolvedValue({
+        request_id: 501,
+        request_code: 'REQ-WOOD-202611-001',
+        order_type: 'CUSTOM',
+        status: 'CONFIRMED',
+        quoted_price: 18500000,
+        quoted_at: '2026-11-30T16:00:00.000Z',
+        staff_note: 'Đã thống nhất gỗ sồi tự nhiên với khách.',
+        items: [
+          {
+            request_item_id: 101,
+            item_name: 'Bàn họp gỗ sồi',
+            quantity: 1,
+            unit_price: 18500000,
+            images: [],
+          },
+        ],
+        images: [],
+      });
+
+      await finalizeRequestQuote(req, res, next);
+
+      expect(finalizeOrderRequestQuoteModel).toHaveBeenCalledWith(501, {
+        items: [{ requestItemId: 101, unitPrice: 18500000 }],
+        note: 'Đã thống nhất gỗ sồi tự nhiên với khách.',
+        quotedBy: 'owner@fssims.com',
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          message: 'Chốt giá cuối cùng cho yêu cầu thành công.',
+          data: expect.objectContaining({
+            requestId: 501,
+            status: 'CONFIRMED',
+            quotedPrice: 18500000,
+            staffNote: 'Đã thống nhất gỗ sồi tự nhiên với khách.',
+          }),
+          traceId: 'trace-quote-501',
+        })
+      );
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('forwards 400 ApiError when input is invalid', async () => {
+      const next = jest.fn();
+
+      await finalizeRequestQuote(
+        createRequest({ params: { id: '501' }, body: { items: [] } }),
+        createResponse(),
+        next
+      );
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
+      expect(next.mock.calls[0][0]).toMatchObject({
+        statusCode: 400,
+        detail: 'Vui lòng cung cấp danh sách đơn giá chốt cho từng sản phẩm.',
+      });
+      expect(finalizeOrderRequestQuoteModel).not.toHaveBeenCalled();
+    });
+
+    test('forwards 400 / 409 / 500 errors to error middleware', async () => {
+      const next = jest.fn();
+      const conflictErr = new Error('Yêu cầu này đã được lập hợp đồng, không thể thay đổi giá chốt.');
+      conflictErr.statusCode = 409;
+      finalizeOrderRequestQuoteModel.mockRejectedValueOnce(conflictErr);
+
+      await finalizeRequestQuote(
+        createRequest({
+          params: { id: '501' },
+          body: { items: [{ requestItemId: 101, unitPrice: 15000000 }] },
+        }),
+        createResponse(),
+        next
+      );
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
+      expect(next.mock.calls[0][0]).toMatchObject({
+        statusCode: 409,
+        detail: 'Yêu cầu này đã được lập hợp đồng, không thể thay đổi giá chốt.',
+      });
+
+      next.mockClear();
+      const dbErr = new Error('DB timeout');
+      finalizeOrderRequestQuoteModel.mockRejectedValueOnce(dbErr);
+
+      await finalizeRequestQuote(
+        createRequest({
+          params: { id: '501' },
+          body: { items: [{ requestItemId: 101, unitPrice: 15000000 }] },
+        }),
+        createResponse(),
+        next
+      );
+      expect(next.mock.calls[0][0]).toMatchObject({
+        statusCode: 500,
+        detail: 'Lỗi máy chủ khi chốt giá cuối cùng cho yêu cầu.',
+      });
+      expect(next.mock.calls[0][0].cause).toBe(dbErr);
+    });
+  });
+
+  describe('submitDesignAndQuote', () => {
+    test('OWNER submits drawings + specs + prices in one request and gets 200 DTO', async () => {
+      const req = createRequest({
+        params: { id: '501' },
+        body: {
+          items: JSON.stringify([
+            { requestItemId: 101, description: 'Gỗ sồi sơn PU mờ', unitPrice: 18500000 },
+          ]),
+          file_item_ids: JSON.stringify([101]),
+          note: 'Đã gửi đủ bản vẽ & chốt giá',
+        },
+        files: [{ path: 'https://res.cloudinary.com/demo/image/upload/v1/design_files/banve.jpg' }],
+        user: { user_account_id: 1, email: 'owner@fssims.com', full_name: 'Owner' },
+      });
+      const res = createResponse();
+      const next = jest.fn();
+
+      submitOrderRequestDesignAndQuoteModel.mockResolvedValue({
+        request_id: 501,
+        request_code: 'REQ-WOOD-202611-001',
+        order_type: 'CUSTOM',
+        status: 'CONFIRMED',
+        quoted_price: 18500000,
+        quoted_at: '2026-11-30T16:30:00.000Z',
+        staff_note: 'Đã gửi đủ bản vẽ & chốt giá',
+        items: [
+          {
+            request_item_id: 101,
+            item_name: 'Bàn họp gỗ sồi',
+            quantity: 1,
+            unit_price: 18500000,
+            description: 'Gỗ sồi sơn PU mờ',
+            images: [],
+          },
+        ],
+        images: [],
+      });
+
+      await submitDesignAndQuote(req, res, next);
+
+      expect(submitOrderRequestDesignAndQuoteModel).toHaveBeenCalledWith(501, {
+        items: [{ requestItemId: 101, description: 'Gỗ sồi sơn PU mờ', unitPrice: 18500000 }],
+        uploadedFiles: [
+          {
+            requestItemId: 101,
+            imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/design_files/banve.jpg',
+          },
+        ],
+        note: 'Đã gửi đủ bản vẽ & chốt giá',
+        designedBy: 1,
+        updatedBy: 'owner@fssims.com',
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 200,
+          data: expect.objectContaining({ status: 'CONFIRMED', quotedPrice: 18500000 }),
+        })
+      );
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('forwards 400 ApiError when any item lacks description or valid price', async () => {
+      const next = jest.fn();
+
+      await submitDesignAndQuote(
+        createRequest({
+          params: { id: '501' },
+          body: { items: JSON.stringify([{ requestItemId: 101, description: 'OK', unitPrice: 0 }]) },
+        }),
+        createResponse(),
+        next
+      );
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+      expect(submitOrderRequestDesignAndQuoteModel).not.toHaveBeenCalled();
     });
   });
 });

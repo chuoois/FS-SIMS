@@ -97,13 +97,7 @@ const OrderCard = ({ order }) => {
     : `/my-orders/${order.orderId}`;
   const code = isRequest ? order.requestCode : order.orderCode;
 
-  const priceLabel = isRequest
-    ? order.quotedPrice != null
-      ? 'Giá sale báo'
-      : order.totalAmount != null
-        ? 'Tổng giá sản phẩm'
-        : 'Giá sale báo'
-    : 'Tổng giá trị';
+  const priceLabel = isRequest ? 'Giá chốt chính thức' : 'Tổng giá trị';
   const priceValue = isRequest
     ? order.quotedPrice != null
       ? formatVnd(order.quotedPrice)

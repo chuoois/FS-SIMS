@@ -240,6 +240,52 @@ describe('ManageProductionOrdersPage Component', () => {
     });
   });
 
+  it('filters by SUBMITTED inspection tab, production_type dropdown, and resets all filters', async () => {
+    const user = userEvent.setup();
+    render(<ManageProductionOrdersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('PO-20261124-0001')).toBeInTheDocument();
+    });
+
+    const inspectionTab = screen.getByRole('button', { name: /Chờ nghiệm thu/i });
+    await user.click(inspectionTab);
+
+    await waitFor(() => {
+      expect(productionOrderService.getProductionOrders).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'SUBMITTED',
+        })
+      );
+    });
+
+    const typeSelect = screen.getByLabelText('Lọc theo loại gia công');
+    await user.selectOptions(typeSelect, 'CUSTOM');
+
+    await waitFor(() => {
+      expect(productionOrderService.getProductionOrders).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'SUBMITTED',
+          production_type: 'CUSTOM',
+        })
+      );
+    });
+
+    const resetBtn = screen.getByRole('button', { name: 'Xóa bộ lọc' });
+    await user.click(resetBtn);
+
+    await waitFor(() => {
+      expect(typeSelect).toHaveValue('ALL');
+      expect(productionOrderService.getProductionOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          status: undefined,
+          production_type: undefined,
+          search: undefined,
+        })
+      );
+    });
+  });
+
   it('opens create modal when clicking "Tạo lệnh gia công" button', async () => {
     const user = userEvent.setup();
     render(<ManageProductionOrdersPage />);
@@ -375,16 +421,20 @@ describe('ManageProductionOrdersPage Component', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Duyệt ảnh/i })).toBeInTheDocument();
+      // Badge ở dòng lệnh phải đồng bộ sang "Chờ nghiệm thu" giống Quản lý đơn hàng
+      expect(screen.getAllByText('Chờ nghiệm thu').length).toBeGreaterThanOrEqual(2);
     });
 
     // 1. Mở Modal Hồ sơ ảnh & Nghiệm thu (mặc định tab Tất cả sản phẩm)
+    // Đã bỏ khối Hồ sơ ảnh chung toàn lệnh, ảnh thợ gửi nằm thẳng dưới Ảnh thành phẩm thực tế
     await user.click(screen.getByRole('button', { name: /Duyệt ảnh/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Hồ sơ ảnh chung toàn lệnh')).toBeInTheDocument();
-      expect(screen.getByText('Ảnh thành phẩm thợ gửi (2)')).toBeInTheDocument();
+      expect(screen.queryByText('Hồ sơ ảnh chung toàn lệnh')).not.toBeInTheDocument();
+      expect(screen.getByText('Ảnh thành phẩm thực tế (2):')).toBeInTheDocument();
+      expect(screen.getByText('Theo hồ sơ chung')).toBeInTheDocument();
       expect(screen.getByText(/Đã sơn PU 3 lớp, mời Chủ xưởng kiểm tra/i)).toBeInTheDocument();
-      const imgs = screen.getAllByAltText(/Ảnh thành phẩm thợ gửi/i);
+      const imgs = screen.getAllByAltText(/Thành phẩm/i);
       expect(imgs).toHaveLength(2);
       expect(imgs[0]).toHaveAttribute('src', 'https://res.cloudinary.com/demo/worker-finished-1.jpg');
     });
@@ -400,14 +450,33 @@ describe('ManageProductionOrdersPage Component', () => {
 
     await user.click(screen.getByRole('button', { name: 'Đóng hồ sơ ảnh' }));
 
-    // 3. Mở Modal Chi tiết lệnh gia công — vẫn thấy ảnh thợ gửi kể cả trong thẻ sản phẩm
+    // 3. Mở Modal Chi tiết lệnh gia công — bỏ khối đối chiếu toàn lệnh thừa, giữ ảnh thợ nộp ở thẻ sản phẩm
     await user.click(screen.getByRole('button', { name: /Chi tiết/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Ảnh đối chiếu toàn lệnh và phản hồi từ thợ')).toBeInTheDocument();
-      expect(screen.getByText('Ảnh thành phẩm thợ gửi (2)')).toBeInTheDocument();
+      expect(screen.queryByText('Ảnh đối chiếu toàn lệnh và phản hồi từ thợ')).not.toBeInTheDocument();
       expect(screen.getByText('Ảnh thành phẩm thợ nộp (2)')).toBeInTheDocument();
       expect(screen.getByText('Theo hồ sơ chung')).toBeInTheDocument();
+    });
+  });
+
+  it('uses meta.counts for status tab badges when backend provides counts across all tabs', async () => {
+    productionOrderService.getProductionOrders.mockResolvedValueOnce({
+      data: [mockProductionOrders[0]],
+      meta: {
+        total: 12,
+        totalPages: 2,
+        page: 1,
+        limit: 10,
+        counts: { ALL: 12, ASSIGNED: 2, IN_PROGRESS: 4, SUBMITTED: 3, COMPLETED: 2, CANCELLED: 1 },
+      },
+    });
+
+    render(<ManageProductionOrdersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Tất cả lệnh 12/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Chờ nghiệm thu 3/i })).toBeInTheDocument();
     });
   });
 });

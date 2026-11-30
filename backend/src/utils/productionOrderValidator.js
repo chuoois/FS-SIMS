@@ -95,10 +95,75 @@ function formatDimensions(length, width, height, fallbackText = '') {
   return null;
 }
 
+/**
+ * Chuẩn hóa tham số lọc trạng thái lệnh gia công (hỗ trợ cả mã cũ/trạng thái đơn hàng tương ứng)
+ * @param {string} rawFilter
+ * @returns {string}
+ */
+function normalizeProductionStatusFilter(rawFilter) {
+  const val = String(rawFilter || '').trim().toUpperCase();
+  if (!val || val === 'ALL') return 'ALL';
+  if (val === 'DRAFT' || val === 'ASSIGNED') return 'ASSIGNED';
+  if (val === 'IN_PROGRESS' || val === 'IN_PRODUCTION' || val === 'PROCESSING') return 'IN_PROGRESS';
+  if (val === 'SUBMITTED' || val === 'UNDER_INSPECTION' || val === 'PENDING_APPROVAL') return 'SUBMITTED';
+  if (val === 'COMPLETED' || val === 'READY_TO_DELIVER' || val === 'DELIVERING') return 'COMPLETED';
+  if (val === 'CANCELLED') return 'CANCELLED';
+  return val;
+}
+
+/**
+ * Suy ra trạng thái gia công hiệu lực đồng bộ giữa bảng production_order và customer_order liên kết
+ * @param {string} rawStatus
+ * @param {string|null} orderStatus
+ * @param {number|string|null} assignedTo
+ * @returns {string}
+ */
+function resolveEffectiveProductionStatus(rawStatus, orderStatus = null, assignedTo = null) {
+  const poStatus = String(rawStatus || '').trim().toUpperCase();
+  const linkedOrderStatus = String(orderStatus || '').trim().toUpperCase();
+
+  if (poStatus === 'CANCELLED' || linkedOrderStatus === 'CANCELLED') {
+    return 'CANCELLED';
+  }
+
+  if (
+    poStatus === 'COMPLETED' ||
+    ['READY_TO_DELIVER', 'DELIVERING', 'COMPLETED'].includes(linkedOrderStatus)
+  ) {
+    return 'COMPLETED';
+  }
+
+  if (
+    poStatus === 'SUBMITTED' ||
+    ['UNDER_INSPECTION', 'PENDING_APPROVAL'].includes(linkedOrderStatus)
+  ) {
+    return 'SUBMITTED';
+  }
+
+  if (
+    poStatus === 'IN_PROGRESS' ||
+    (['IN_PRODUCTION', 'IN_PROGRESS', 'PROCESSING'].includes(linkedOrderStatus) && Boolean(assignedTo))
+  ) {
+    return 'IN_PROGRESS';
+  }
+
+  if (poStatus === 'DRAFT' || poStatus === 'ASSIGNED') {
+    return poStatus;
+  }
+
+  return poStatus || 'ASSIGNED';
+}
+
 function toProductionOrderDTO(raw) {
   if (!raw) return null;
 
   const plain = raw.get ? raw.get({ plain: true }) : raw;
+  const linkedOrderStatus = plain.customerOrder?.status || plain.order_status || null;
+  const effectiveStatus = resolveEffectiveProductionStatus(
+    plain.status,
+    linkedOrderStatus,
+    plain.assigned_to
+  );
 
   // Lấy danh sách sản phẩm cần gia công (từ production_order_item hoặc từ customerOrder.items)
   let items = [];
@@ -163,9 +228,10 @@ function toProductionOrderDTO(raw) {
     order_code: plain.customerOrder?.order_code || null,
     order_type: plain.customerOrder?.order_type || null,
     customer_name: plain.customerOrder?.contact_name || null,
-    order_status: plain.customerOrder?.status || null,
+    order_status: linkedOrderStatus,
     // Status & dates
-    status: plain.status,
+    status: effectiveStatus,
+    raw_status: plain.status || effectiveStatus,
     planned_start: plain.planned_start,
     planned_end: plain.planned_end,
     completed_date: plain.completed_date || null,
@@ -190,5 +256,7 @@ module.exports = {
   validateAssignLeaderInput,
   toProductionOrderDTO,
   formatDimensions,
+  normalizeProductionStatusFilter,
+  resolveEffectiveProductionStatus,
 };
 
