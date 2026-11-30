@@ -20,7 +20,7 @@ export async function removeCartItem(productId) {
   return response.data;
 }
 
-export async function createCartOrderRequest(contactInfo) {
-  const response = await api.post('/cart/requests', contactInfo);
+export async function createCartOrderRequest(contactInfo, productIds) {
+  const response = await api.post('/cart/requests', { ...contactInfo, productIds });
   return response.data;
 }

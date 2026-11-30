@@ -10,21 +10,35 @@ import {
   X,
 } from 'lucide-react';
 import { getMyOrders } from '../../services/customerOrderService';
-import { CustomerOrderStatusBadge } from '../../components/common/StatusBadge';
-import { formatVND, formatDateVN } from '../../utils/formatters';
-import {
-  STATUS_TABS,
-  formatDate,
-  formatVnd,
-  statusClasses,
-  statusNames,
-} from '../../constants/orderStatus';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { formatVND as formatVnd, formatDateVN as formatDate } from '../../utils/formatters';
 
 /* =====================================================================
  * Cấu hình
  * ===================================================================== */
 const PAGE_SIZE = 10;
 const MAX_PREVIEW_ITEMS = 2;
+const STATUS_TABS = [
+  { key: 'ALL', label: 'Tất cả', statuses: null },
+  { key: 'WAITING', label: 'Chờ xử lý', statuses: ['PENDING', 'DESIGNING', 'DESIGNED', 'NEW'] },
+  {
+    key: 'PROCESSING',
+    label: 'Đang thực hiện',
+    statuses: [
+      'CONFIRMED',
+      'CONTRACT_CREATED',
+      'CONVERTED',
+      'ASSIGNED',
+      'IN_PROGRESS',
+      'IN_PRODUCTION',
+      'PENDING_APPROVAL',
+      'UNDER_INSPECTION',
+    ],
+  },
+  { key: 'DELIVERING', label: 'Giao hàng', statuses: ['READY_TO_DELIVER', 'DELIVERING'] },
+  { key: 'COMPLETED', label: 'Hoàn thành', statuses: ['COMPLETED'] },
+  { key: 'CANCELLED', label: 'Đã hủy / từ chối', statuses: ['CANCELLED', 'REJECTED'] },
+];
 
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900';
@@ -38,7 +52,6 @@ const getPages = (current, total) => {
 };
 
 /* ---------- Thành phần nhỏ ---------- */
-const StatusBadge = ({ status }) => <CustomerOrderStatusBadge status={status} size="sm" />;
 const Thumb = ({ src, alt }) =>
   src ? (
     <img src={src} alt={alt} className="size-16 shrink-0 bg-stone-100 object-cover sm:size-20" />
@@ -84,11 +97,19 @@ const OrderCard = ({ order }) => {
     : `/my-orders/${order.orderId}`;
   const code = isRequest ? order.requestCode : order.orderCode;
 
-  const priceLabel = isRequest ? 'Giá sale báo' : 'Tổng giá trị';
+  const priceLabel = isRequest
+    ? order.quotedPrice != null
+      ? 'Giá sale báo'
+      : order.totalAmount != null
+        ? 'Tổng giá sản phẩm'
+        : 'Giá sale báo'
+    : 'Tổng giá trị';
   const priceValue = isRequest
     ? order.quotedPrice != null
       ? formatVnd(order.quotedPrice)
-      : 'Chưa có báo giá'
+      : order.totalAmount != null
+        ? formatVnd(order.totalAmount)
+        : 'Chưa có báo giá'
     : formatVnd(order.totalAmount);
 
   const metaLines = [
@@ -110,7 +131,11 @@ const OrderCard = ({ order }) => {
             {isRequest ? 'Gửi' : 'Đặt'} {formatDate(order.createdAt)}
           </span>
         </div>
-        <StatusBadge status={order.status} />
+        <StatusBadge
+          type={isRequest ? 'order_request' : 'customer_order'}
+          status={order.status}
+          size="sm"
+        />
       </div>
 
       {/* Thân thẻ: bấm vào để xem chi tiết */}

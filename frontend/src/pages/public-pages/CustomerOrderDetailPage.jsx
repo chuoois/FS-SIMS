@@ -13,15 +13,8 @@ import {
 } from 'lucide-react';
 import { getMyOrderById, getMyOrderRequestById } from '../../services/customerOrderService';
 import { CustomerOrderStatusBadge, OrderRequestStatusBadge } from '../../components/common/StatusBadge';
-import { formatVND, formatDateVN } from '../../utils/formatters';
-import {
-  formatDate,
-  formatVnd,
-  getProgress,
-  statusClasses,
-  statusHints,
-  statusNames,
-} from '../../constants/orderStatus';
+import { formatVND as formatVnd, formatDateVN as formatDate } from '../../utils/formatters';
+import { getProgress, statusHints } from '../../utils/orderProgress';
 
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900';
@@ -336,6 +329,14 @@ export const CustomerOrderDetailPage = () => {
                           : '—'}
                       </dd>
                     </div>
+                    {order.totalAmount != null && (
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-stone-600">Tổng giá sản phẩm</dt>
+                        <dd className="text-right font-medium text-stone-900">
+                          {formatVnd(order.totalAmount)}
+                        </dd>
+                      </div>
+                    )}
                     <div className="flex justify-between gap-4 border-t border-stone-200 pt-3">
                       <dt className="font-bold text-stone-900">Giá sale báo</dt>
                       <dd className="font-bold text-stone-900">

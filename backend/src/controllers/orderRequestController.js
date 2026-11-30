@@ -1,10 +1,12 @@
 const { createReadyOrderRequestFromCart } = require('../models/OrderRequestModel');
 const { validateCreateCartRequestInput } = require('../utils/orderRequestValidator');
+const { ApiError } = require('../utils/ApiError');
+const { buildSuccessResponse } = require('../utils/successResponse');
 
-async function createCartOrderRequest(req, res) {
+async function createCartOrderRequest(req, res, next) {
   const validation = validateCreateCartRequestInput(req.body);
   if (!validation.isValid) {
-    return res.status(400).json({ message: validation.error });
+    return next(new ApiError(400, validation.error));
   }
 
   try {
@@ -15,15 +17,20 @@ async function createCartOrderRequest(req, res) {
       ...validation.value,
     });
 
-    return res.status(201).json({
+    return res.status(201).json(buildSuccessResponse({
+      status: 201,
       message: 'Đã gửi yêu cầu mua hàng cho nhân viên bán hàng.',
       data: request,
-    });
+      req,
+    }));
   } catch (error) {
-    console.error('[orderRequestController.createCartOrderRequest]', error);
-    return res.status(error.statusCode || 500).json({
-      message: error.statusCode ? error.message : 'Lỗi máy chủ khi gửi yêu cầu mua hàng.',
-    });
+    const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+    return next(new ApiError(
+      statusCode,
+      statusCode === 500
+        ? 'Lỗi máy chủ khi gửi yêu cầu mua hàng.'
+        : error.message
+    ));
   }
 }
 

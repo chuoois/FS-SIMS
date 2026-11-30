@@ -41,6 +41,9 @@ describe('ProductPage stock availability', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Ghế ăn Oslo' })).toBeInTheDocument();
-    expect(screen.getByRole('status', { name: 'Ghế ăn Oslo - Hết hàng' })).toBeInTheDocument();
+    expect(screen.getByText('Tạm hết hàng')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ghế ăn Oslo (hết hàng)' }))
+      .toHaveAttribute('href', '/products/12');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });
