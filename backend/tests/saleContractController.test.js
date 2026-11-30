@@ -17,6 +17,7 @@ jest.mock('../src/models/ContractModel', () => ({
 jest.mock('../src/models/SaleRequestModel', () => ({
   convertRequestToContract: jest.fn(),
   cancelOrderRequest: jest.fn(),
+  createSalesOrderRequest: jest.fn(),
   updateSalesOrderRequest: jest.fn(),
 }));
 
@@ -36,11 +37,13 @@ const {
 const {
   convertRequestToContract: convertRequestToContractModel,
   cancelOrderRequest: cancelOrderRequestModel,
+  createSalesOrderRequest: createSalesOrderRequestModel,
   updateSalesOrderRequest: updateSalesOrderRequestModel,
 } = require('../src/models/SaleRequestModel');
 
 const { OrderRequest } = require('../src/models/OrderRequestModel');
 const { ApiError } = require('../src/utils/ApiError');
+const { validateCreateSalesRequestInput } = require('../src/utils/saleOrderValidator');
 
 const {
   createOfflineContract,
@@ -49,6 +52,7 @@ const {
   getContractById,
   convertRequestToContract,
   cancelRequest,
+  createSalesRequest,
   updateSalesRequest,
 } = require('../src/controllers/saleContractController');
 
@@ -602,19 +606,123 @@ describe('saleContractController', () => {
     });
   });
 
+  describe('createSalesRequest', () => {
+    const buildValidRequestPayload = (overrides = {}) => ({
+      title: 'Tủ áo phòng master',
+      contactName: 'Nguyễn Văn An',
+      contactPhone: '0912345678',
+      contactEmail: 'an@example.com',
+      deliveryAddress: '123 Lê Lợi, Hà Nội',
+      expectedDate: getFutureDateString(14),
+      orderType: 'CUSTOM',
+      items: [
+        {
+          itemName: 'Tủ áo 4 cánh',
+          categoryId: 1,
+          roomId: 1,
+          materialId: 1,
+          colorId: 1,
+          quantity: 1,
+          lengthCm: 200,
+          widthCm: 60,
+          heightCm: 240,
+          unitPrice: 12000000,
+          technicalNotes: 'Cánh lùa gỗ sồi',
+        },
+      ],
+      ...overrides,
+    });
+
+    test('UTCID1 - Returns 400 when deliveryAddress is missing or blank', async () => {
+      const req = createRequest({
+        body: buildValidRequestPayload({ deliveryAddress: '   ' }),
+      });
+      const res = createResponse();
+
+      await createSalesRequest(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Địa chỉ giao hàng là bắt buộc.' })
+      );
+      expect(createSalesOrderRequestModel).not.toHaveBeenCalled();
+
+      const missingAddress = validateCreateSalesRequestInput(
+        buildValidRequestPayload({ deliveryAddress: '' })
+      );
+      expect(missingAddress).toEqual({
+        isValid: false,
+        error: 'Địa chỉ giao hàng là bắt buộc.',
+      });
+    });
+
+    test('UTCID2 - Rejects missing title, email, expectedDate, or item technical fields', () => {
+      expect(validateCreateSalesRequestInput(buildValidRequestPayload({ title: '' }))).toEqual({
+        isValid: false,
+        error: 'Tên đơn hàng là bắt buộc.',
+      });
+      expect(
+        validateCreateSalesRequestInput(buildValidRequestPayload({ contactEmail: '' }))
+      ).toEqual({
+        isValid: false,
+        error: 'Địa chỉ email khách hàng là bắt buộc.',
+      });
+      expect(
+        validateCreateSalesRequestInput(buildValidRequestPayload({ expectedDate: '' }))
+      ).toEqual({
+        isValid: false,
+        error: 'Ngày hẹn hoàn thiện là bắt buộc.',
+      });
+      expect(
+        validateCreateSalesRequestInput(
+          buildValidRequestPayload({
+            items: [{ ...buildValidRequestPayload().items[0], materialId: null }],
+          })
+        )
+      ).toEqual({
+        isValid: false,
+        error: 'Sản phẩm "Tủ áo 4 cánh" phải chọn chất liệu gỗ.',
+      });
+      expect(
+        validateCreateSalesRequestInput(
+          buildValidRequestPayload({
+            items: [{ ...buildValidRequestPayload().items[0], technicalNotes: '   ' }],
+          })
+        )
+      ).toEqual({
+        isValid: false,
+        error: 'Mô tả chi tiết & yêu cầu kỹ thuật của sản phẩm "Tủ áo 4 cánh" là bắt buộc.',
+      });
+    });
+  });
+
   describe('updateSalesRequest', () => {
+    const validUpdateItem = {
+      itemName: 'Tủ áo 4 cánh',
+      categoryId: 1,
+      roomId: 1,
+      materialId: 1,
+      colorId: 1,
+      quantity: 1,
+      lengthCm: 200,
+      widthCm: 60,
+      heightCm: 240,
+      unitPrice: 12000000,
+      technicalNotes: 'Cánh lùa gỗ sồi',
+    };
+
     test('UTCID1 - SALE updates custom request successfully before owner approval', async () => {
       const req = createRequest({
         params: { id: '30' },
         body: {
           contactName: 'Nguyễn Văn An',
           contactPhone: '0912345678',
+          contactEmail: 'an@example.com',
+          deliveryAddress: '123 Lê Lợi, Hà Nội',
           title: 'Tủ áo phòng ngủ (Cập nhật)',
           expectedDate: getFutureDateString(14),
           orderType: 'CUSTOM',
-          items: [
-            { itemName: 'Tủ áo 4 cánh', quantity: 1, unitPrice: 12000000 },
-          ],
+          items: [validUpdateItem],
         },
       });
       const res = createResponse();
@@ -625,6 +733,8 @@ describe('saleContractController', () => {
         status: 'DESIGNING',
         contact_name: 'Nguyễn Văn An',
         contact_phone: '0912345678',
+        contact_email: 'an@example.com',
+        delivery_address: '123 Lê Lợi, Hà Nội',
         title: 'Tủ áo phòng ngủ (Cập nhật)',
         items: [],
         images: [],
@@ -644,6 +754,8 @@ describe('saleContractController', () => {
         30,
         expect.objectContaining({
           contactName: 'Nguyễn Văn An',
+          contactEmail: 'an@example.com',
+          deliveryAddress: '123 Lê Lợi, Hà Nội',
           updatedBy: 'sales@fssims.local',
         })
       );
@@ -652,7 +764,15 @@ describe('saleContractController', () => {
     test('UTCID2 - Returns 400 when request ID is invalid', async () => {
       const req = createRequest({
         params: { id: 'invalid' },
-        body: { contactName: 'An', contactPhone: '0912345678', items: [{ itemName: 'Bàn', quantity: 1 }] },
+        body: {
+          title: 'Đơn test',
+          contactName: 'An',
+          contactPhone: '0912345678',
+          contactEmail: 'an@example.com',
+          deliveryAddress: '123 Lê Lợi, Hà Nội',
+          expectedDate: getFutureDateString(14),
+          items: [validUpdateItem],
+        },
       });
       const res = createResponse();
 
@@ -669,9 +789,13 @@ describe('saleContractController', () => {
       const req = createRequest({
         params: { id: '30' },
         body: {
+          title: 'Tủ áo 4 cánh',
           contactName: 'Nguyễn Văn An',
           contactPhone: '0912345678',
-          items: [{ itemName: 'Tủ áo 4 cánh', quantity: 1 }],
+          contactEmail: 'an@example.com',
+          deliveryAddress: '123 Lê Lợi, Hà Nội',
+          expectedDate: getFutureDateString(14),
+          items: [validUpdateItem],
         },
       });
       const res = createResponse();

@@ -28,6 +28,9 @@ import {
 import { CreatableCombobox } from '../../components/common/CreatableCombobox';
 import { formatVND, formatDateVN } from '../../utils/formatters';
 
+const PHONE_REGEX = /^[0-9+\-\s()]{7,20}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 // Tính ngày hoàn thiện tối thiểu (cách hôm nay ít nhất 10 ngày)
 const getMinExpectedDate = (days = 10) => {
   const d = new Date();
@@ -390,6 +393,10 @@ export const CreateOrderRequestPage = () => {
   const handleValidateAndOpenSummary = (e) => {
     e.preventDefault();
 
+    if (!customerInfo.title.trim()) {
+      toast.error('Vui lòng nhập tên đơn hàng / tên dự án nội thất.');
+      return;
+    }
     if (!customerInfo.contactName.trim()) {
       toast.error('Vui lòng nhập họ tên khách hàng.');
       return;
@@ -398,23 +405,41 @@ export const CreateOrderRequestPage = () => {
       toast.error('Vui lòng nhập số điện thoại khách hàng.');
       return;
     }
+    if (!PHONE_REGEX.test(customerInfo.contactPhone.trim())) {
+      toast.error('Số điện thoại khách hàng không hợp lệ (từ 7 đến 20 ký tự số).');
+      return;
+    }
+    if (!customerInfo.contactEmail.trim()) {
+      toast.error('Vui lòng nhập địa chỉ email khách hàng.');
+      return;
+    }
+    if (!EMAIL_REGEX.test(customerInfo.contactEmail.trim())) {
+      toast.error('Địa chỉ email khách hàng không đúng định dạng.');
+      return;
+    }
+    if (!customerInfo.deliveryAddress.trim()) {
+      toast.error('Vui lòng nhập địa chỉ giao hàng & lắp đặt.');
+      return;
+    }
+    if (!customerInfo.expectedDate) {
+      toast.error('Vui lòng chọn ngày hẹn hoàn thiện.');
+      return;
+    }
 
-    if (customerInfo.expectedDate) {
-      const selDate = new Date(customerInfo.expectedDate);
-      const now = new Date();
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const targetDate = new Date(selDate.getFullYear(), selDate.getMonth(), selDate.getDate());
-      const diffDays = Math.round((targetDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-      if (diffDays < 0) {
-        toast.error('Ngày mong muốn hoàn thiện không thể ở trong quá khứ.');
-        return;
-      }
-      if (!isEditMode && diffDays < 10) {
-        toast.error(
-          `Ngày mong muốn hoàn thiện phải cách thời điểm tạo đơn ít nhất 10 ngày (sớm nhất từ ngày ${formatDateVN(minExpectedDate)}).`
-        );
-        return;
-      }
+    const selDate = new Date(customerInfo.expectedDate);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const targetDate = new Date(selDate.getFullYear(), selDate.getMonth(), selDate.getDate());
+    const diffDays = Math.round((targetDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    if (diffDays < 0) {
+      toast.error('Ngày mong muốn hoàn thiện không thể ở trong quá khứ.');
+      return;
+    }
+    if (!isEditMode && diffDays < 10) {
+      toast.error(
+        `Ngày mong muốn hoàn thiện phải cách thời điểm tạo đơn ít nhất 10 ngày (sớm nhất từ ngày ${formatDateVN(minExpectedDate)}).`
+      );
+      return;
     }
 
     if (items.length === 0) {
@@ -424,12 +449,49 @@ export const CreateOrderRequestPage = () => {
 
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
+      const itemLabel = it.itemName.trim() || `thứ ${i + 1}`;
       if (!it.itemName.trim()) {
         toast.error(`Sản phẩm thứ ${i + 1} chưa có tên sản phẩm.`);
         return;
       }
+      if (!it.categoryId) {
+        toast.error(`Vui lòng chọn danh mục cho sản phẩm "${itemLabel}".`);
+        return;
+      }
+      if (!it.roomId) {
+        toast.error(`Vui lòng chọn không gian phòng cho sản phẩm "${itemLabel}".`);
+        return;
+      }
+      if (!it.materialId) {
+        toast.error(`Vui lòng chọn chất liệu / loại gỗ cho sản phẩm "${itemLabel}".`);
+        return;
+      }
+      if (!it.colorId) {
+        toast.error(`Vui lòng chọn màu sắc / vân sơn cho sản phẩm "${itemLabel}".`);
+        return;
+      }
       if (!it.quantity || Number(it.quantity) <= 0) {
-        toast.error(`Số lượng sản phẩm "${it.itemName}" phải lớn hơn 0.`);
+        toast.error(`Số lượng sản phẩm "${itemLabel}" phải lớn hơn 0.`);
+        return;
+      }
+      if (it.lengthCm === '' || it.lengthCm === null || it.lengthCm === undefined || Number(it.lengthCm) <= 0) {
+        toast.error(`Vui lòng nhập chiều dài (cm) hợp lệ cho sản phẩm "${itemLabel}".`);
+        return;
+      }
+      if (it.widthCm === '' || it.widthCm === null || it.widthCm === undefined || Number(it.widthCm) <= 0) {
+        toast.error(`Vui lòng nhập chiều rộng / sâu (cm) hợp lệ cho sản phẩm "${itemLabel}".`);
+        return;
+      }
+      if (it.heightCm === '' || it.heightCm === null || it.heightCm === undefined || Number(it.heightCm) <= 0) {
+        toast.error(`Vui lòng nhập chiều cao (cm) hợp lệ cho sản phẩm "${itemLabel}".`);
+        return;
+      }
+      if (it.unitPrice === '' || it.unitPrice === null || it.unitPrice === undefined || Number(it.unitPrice) <= 0) {
+        toast.error(`Vui lòng nhập đơn giá tạm tính lớn hơn 0 cho sản phẩm "${itemLabel}".`);
+        return;
+      }
+      if (!it.technicalNotes || !it.technicalNotes.trim()) {
+        toast.error(`Vui lòng nhập mô tả chi tiết & yêu cầu kỹ thuật cho sản phẩm "${itemLabel}".`);
         return;
       }
     }
@@ -451,7 +513,7 @@ export const CreateOrderRequestPage = () => {
         contactName: customerInfo.contactName.trim(),
         contactPhone: customerInfo.contactPhone.trim(),
         contactEmail: customerInfo.contactEmail.trim() || null,
-        deliveryAddress: customerInfo.deliveryAddress.trim() || null,
+        deliveryAddress: customerInfo.deliveryAddress.trim(),
         title: generatedTitle,
         expectedDate: customerInfo.expectedDate || null,
         orderType: customerInfo.orderType || 'CUSTOM',
@@ -569,11 +631,13 @@ export const CreateOrderRequestPage = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             {/* Tên đơn hàng */}
             <div className="md:col-span-3">
-              <label className="block text-xs font-medium text-stone-700 mb-1">
-                Tên đơn hàng / Tên dự án nội thất
+              <label htmlFor="request-title" className="block text-xs font-medium text-stone-700 mb-1">
+                Tên đơn hàng / Tên dự án nội thất <span className="text-rose-600">*</span>
               </label>
               <input
+                id="request-title"
                 type="text"
+                required
                 value={customerInfo.title}
                 onChange={(e) => setCustomerInfo((p) => ({ ...p, title: e.target.value }))}
                 placeholder="VD: Nội thất phòng khách & phòng ngủ theo thiết kế riêng căn hộ A12 Sunrise City"
@@ -583,10 +647,11 @@ export const CreateOrderRequestPage = () => {
 
             {/* Họ tên khách hàng */}
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">
+              <label htmlFor="request-contact-name" className="block text-xs font-medium text-stone-700 mb-1">
                 Họ và tên khách hàng <span className="text-rose-600">*</span>
               </label>
               <input
+                id="request-contact-name"
                 type="text"
                 required
                 value={customerInfo.contactName}
@@ -598,10 +663,11 @@ export const CreateOrderRequestPage = () => {
 
             {/* Số điện thoại */}
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">
+              <label htmlFor="request-contact-phone" className="block text-xs font-medium text-stone-700 mb-1">
                 Số điện thoại liên hệ <span className="text-rose-600">*</span>
               </label>
               <input
+                id="request-contact-phone"
                 type="tel"
                 required
                 value={customerInfo.contactPhone}
@@ -613,11 +679,13 @@ export const CreateOrderRequestPage = () => {
 
             {/* Email */}
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">
-                Địa chỉ Email
+              <label htmlFor="request-contact-email" className="block text-xs font-medium text-stone-700 mb-1">
+                Địa chỉ Email <span className="text-rose-600">*</span>
               </label>
               <input
+                id="request-contact-email"
                 type="email"
+                required
                 value={customerInfo.contactEmail}
                 onChange={(e) => setCustomerInfo((p) => ({ ...p, contactEmail: e.target.value }))}
                 placeholder="khachhang@gmail.com"
@@ -627,11 +695,13 @@ export const CreateOrderRequestPage = () => {
 
             {/* Địa chỉ giao hàng */}
             <div className="md:col-span-2">
-              <label className="block text-xs font-medium text-stone-700 mb-1">
-                Địa chỉ giao hàng &amp; lắp đặt
+              <label htmlFor="request-delivery-address" className="block text-xs font-medium text-stone-700 mb-1">
+                Địa chỉ giao hàng &amp; lắp đặt <span className="text-rose-600">*</span>
               </label>
               <input
+                id="request-delivery-address"
                 type="text"
+                required
                 value={customerInfo.deliveryAddress}
                 onChange={(e) => setCustomerInfo((p) => ({ ...p, deliveryAddress: e.target.value }))}
                 placeholder="VD: Căn hộ A12-04 Chung cư Sunrise, 123 Nguyễn Hữu Thọ, Q.7, TP.HCM"
@@ -642,13 +712,15 @@ export const CreateOrderRequestPage = () => {
             {/* Ngày hẹn hoàn thiện */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-medium text-stone-700">
-                  Ngày hẹn hoàn thiện
+                <label htmlFor="request-expected-date" className="text-xs font-medium text-stone-700">
+                  Ngày hẹn hoàn thiện <span className="text-rose-600">*</span>
                 </label>
                 <span className="text-[10px] text-stone-500">&ge; 10 ngày</span>
               </div>
               <input
+                id="request-expected-date"
                 type="date"
+                required
                 min={isEditMode ? todayStr : minExpectedDateStr}
                 value={customerInfo.expectedDate}
                 onChange={(e) => setCustomerInfo((p) => ({ ...p, expectedDate: e.target.value }))}
@@ -726,10 +798,12 @@ export const CreateOrderRequestPage = () => {
 
                   {/* Danh mục */}
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
-                      Danh mục
+                    <label htmlFor={`item-category-${it.id}`} className="block text-xs font-medium text-stone-700 mb-1">
+                      Danh mục <span className="text-rose-600">*</span>
                     </label>
                     <select
+                      id={`item-category-${it.id}`}
+                      required
                       value={it.categoryId}
                       onChange={(e) => handleItemChange(it.id, 'categoryId', e.target.value)}
                       className="w-full rounded-lg border border-stone-300 py-2 px-2.5 text-xs text-stone-900 bg-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
@@ -745,10 +819,12 @@ export const CreateOrderRequestPage = () => {
 
                   {/* Phòng */}
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
-                      Không gian phòng
+                    <label htmlFor={`item-room-${it.id}`} className="block text-xs font-medium text-stone-700 mb-1">
+                      Không gian phòng <span className="text-rose-600">*</span>
                     </label>
                     <select
+                      id={`item-room-${it.id}`}
+                      required
                       value={it.roomId}
                       onChange={(e) => handleItemChange(it.id, 'roomId', e.target.value)}
                       className="w-full rounded-lg border border-stone-300 py-2 px-2.5 text-xs text-stone-900 bg-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
@@ -767,6 +843,7 @@ export const CreateOrderRequestPage = () => {
                     <CreatableCombobox
                       id={`item-material-${it.id}`}
                       label="Chất liệu / Loại gỗ xưởng"
+                      required
                       value={it.materialId}
                       options={metadata.materials}
                       valueKey="materialId"
@@ -782,6 +859,7 @@ export const CreateOrderRequestPage = () => {
                     <CreatableCombobox
                       id={`item-color-${it.id}`}
                       label="Màu sắc / Vân sơn"
+                      required
                       isColor
                       value={it.colorId}
                       options={metadata.colors}
@@ -824,10 +902,14 @@ export const CreateOrderRequestPage = () => {
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
-                        <label className="text-[11px] text-stone-600 block mb-1">Chiều dài (cm)</label>
+                        <label htmlFor={`item-length-${it.id}`} className="text-[11px] text-stone-600 block mb-1">
+                          Chiều dài (cm) <span className="text-rose-600">*</span>
+                        </label>
                         <input
+                          id={`item-length-${it.id}`}
                           type="number"
-                          min="0"
+                          min="1"
+                          required
                           value={it.lengthCm}
                           onChange={(e) => handleItemChange(it.id, 'lengthCm', e.target.value)}
                           placeholder="220"
@@ -835,10 +917,14 @@ export const CreateOrderRequestPage = () => {
                         />
                       </div>
                       <div>
-                        <label className="text-[11px] text-stone-600 block mb-1">Chiều rộng / sâu (cm)</label>
+                        <label htmlFor={`item-width-${it.id}`} className="text-[11px] text-stone-600 block mb-1">
+                          Chiều rộng / sâu (cm) <span className="text-rose-600">*</span>
+                        </label>
                         <input
+                          id={`item-width-${it.id}`}
                           type="number"
-                          min="0"
+                          min="1"
+                          required
                           value={it.widthCm}
                           onChange={(e) => handleItemChange(it.id, 'widthCm', e.target.value)}
                           placeholder="60"
@@ -846,10 +932,14 @@ export const CreateOrderRequestPage = () => {
                         />
                       </div>
                       <div>
-                        <label className="text-[11px] text-stone-600 block mb-1">Chiều cao (cm)</label>
+                        <label htmlFor={`item-height-${it.id}`} className="text-[11px] text-stone-600 block mb-1">
+                          Chiều cao (cm) <span className="text-rose-600">*</span>
+                        </label>
                         <input
+                          id={`item-height-${it.id}`}
                           type="number"
-                          min="0"
+                          min="1"
+                          required
                           value={it.heightCm}
                           onChange={(e) => handleItemChange(it.id, 'heightCm', e.target.value)}
                           placeholder="260"
@@ -862,8 +952,9 @@ export const CreateOrderRequestPage = () => {
                   {/* Đơn giá tạm tính */}
                   <div className="md:col-span-4">
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-medium text-stone-700">
-                        Đơn giá tạm tính (VND) - Chủ xưởng sẽ báo giá chính thức khi duyệt bản vẽ
+                      <label htmlFor={`item-unit-price-${it.id}`} className="text-xs font-medium text-stone-700">
+                        Đơn giá tạm tính (VND) - Chủ xưởng sẽ báo giá chính thức khi duyệt bản vẽ{' '}
+                        <span className="text-rose-600">*</span>
                       </label>
                       {it.unitPrice > 0 && (
                         <span className="text-xs font-semibold font-mono text-stone-900">
@@ -872,9 +963,10 @@ export const CreateOrderRequestPage = () => {
                       )}
                     </div>
                     <input
+                      id={`item-unit-price-${it.id}`}
                       type="number"
-                      min="0"
-                      step="50000"
+                      min="1"
+                      required
                       value={it.unitPrice}
                       onChange={(e) => handleItemChange(it.id, 'unitPrice', e.target.value)}
                       placeholder="VD: 15000000"
@@ -884,11 +976,13 @@ export const CreateOrderRequestPage = () => {
 
                   {/* Mô tả chi tiết & yêu cầu kỹ thuật */}
                   <div className="md:col-span-4">
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
-                      Mô tả chi tiết &amp; yêu cầu phụ kiện xưởng
+                    <label htmlFor={`item-notes-${it.id}`} className="block text-xs font-medium text-stone-700 mb-1">
+                      Mô tả chi tiết &amp; yêu cầu phụ kiện xưởng <span className="text-rose-600">*</span>
                     </label>
                     <textarea
+                      id={`item-notes-${it.id}`}
                       rows={2}
+                      required
                       value={it.technicalNotes}
                       onChange={(e) => handleItemChange(it.id, 'technicalNotes', e.target.value)}
                       placeholder="VD: Cánh kính viền nhôm đen, bản lề giảm chấn Hafele, đèn LED cảm ứng âm tủ..."
