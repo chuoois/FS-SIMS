@@ -219,6 +219,7 @@ async function getOrders(req, res) {
       sort: typeof sort === "string" ? sort.trim().toUpperCase() : "NEWEST",
       page: Math.max(1, parseInt(page, 10) || 1),
       limit: Math.min(100, Math.max(1, parseInt(limit, 10) || 10)),
+      excludeCancelled: true,
     });
 
     const ordersDTO = (result.orders || []).map(toOrderDTO);

@@ -33,7 +33,6 @@ import toast from 'react-hot-toast';
 import {
   getOrders,
   getOrderById,
-  confirmOrderDelivery,
   completeOrderDelivery,
 } from '../../services/saleOrderService';
 import { TablePagination } from '../../components/common/TablePagination';
@@ -226,10 +225,8 @@ export const OrdersPage = () => {
       ['IN_PRODUCTION', 'UNDER_INSPECTION'].includes(o.status)
     ).length;
     const readyToDeliver = orders.filter((o) => o.status === 'READY_TO_DELIVER').length;
-    const delivering = orders.filter((o) => o.status === 'DELIVERING').length;
     const completed = orders.filter((o) => o.status === 'COMPLETED').length;
-    const cancelled = orders.filter((o) => o.status === 'CANCELLED').length;
-    return { total, confirmed, inProduction, readyToDeliver, delivering, completed, cancelled };
+    return { total, confirmed, inProduction, readyToDeliver, completed };
   }, [pagination.totalItems, orders]);
 
   // ── Đếm số lượng bộ lọc phụ đang kích hoạt ──────────────────
@@ -286,7 +283,10 @@ export const OrdersPage = () => {
       }
 
       const res = await getOrders(params);
-      setOrders(res.orders || res.data || []);
+      const activeOrders = (res.orders || res.data || []).filter(
+        (o) => o.status !== 'CANCELLED'
+      );
+      setOrders(activeOrders);
       if (res.pagination) {
         setPagination(res.pagination);
       }
@@ -452,9 +452,7 @@ export const OrdersPage = () => {
             { key: 'CONFIRMED', label: 'Đã xác nhận', count: stats.confirmed },
             { key: 'IN_PRODUCTION', label: 'Đang sản xuất', count: stats.inProduction },
             { key: 'READY_TO_DELIVER', label: 'Sẵn sàng giao', count: stats.readyToDeliver },
-            { key: 'DELIVERING', label: 'Đang giao', count: stats.delivering },
             { key: 'COMPLETED', label: 'Hoàn thành', count: stats.completed },
-            { key: 'CANCELLED', label: 'Đã hủy', count: stats.cancelled },
           ].map((tab) => {
             const isActive = statusFilter === tab.key;
             return (

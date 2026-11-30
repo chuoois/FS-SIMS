@@ -5,7 +5,7 @@
 // 1. Xem danh sách đơn hàng (hàng sẵn & hàng đặt làm, tìm kiếm, lọc, phân trang)
 // 2. Xem chi tiết đơn hàng (thông tin khách, sản phẩm, bản vẽ thiết kế, thanh toán)
 // 3. Quản lý trạng thái đơn hàng tuần tự (Next Action Button):
-//    Quy trình: Mới (NEW) -> Đã xác nhận (CONFIRMED) -> Đang xử lý (IN_PRODUCTION) -> Chờ nghiệm thu (UNDER_INSPECTION) -> Sẵn sàng giao (READY_TO_DELIVER) -> Hoàn thành (COMPLETED)
+//    Quy trình tại xưởng: Mới (NEW) -> Đã xác nhận (CONFIRMED) -> Đang sản xuất (IN_PRODUCTION) -> Chờ nghiệm thu (UNDER_INSPECTION) -> Sẵn sàng giao (READY_TO_DELIVER)
 // Chuẩn hóa 100% theo FSSIMS Design System (Xưởng sản xuất đồ gỗ nội thất Góc Nhà)
 // =========================================================
 
@@ -55,7 +55,6 @@ const STATUSES = [
   'IN_PRODUCTION',
   'UNDER_INSPECTION',
   'READY_TO_DELIVER',
-  'DELIVERING',
   'COMPLETED',
 ];
 
@@ -68,7 +67,6 @@ const STATUS_LABELS = {
   IN_PRODUCTION: 'Đang sản xuất',
   UNDER_INSPECTION: 'Chờ nghiệm thu',
   READY_TO_DELIVER: 'Sẵn sàng giao',
-  DELIVERING: 'Đang giao hàng',
   COMPLETED: 'Hoàn thành',
 };
 
@@ -77,20 +75,13 @@ const ORDER_TYPE_LABELS = {
   CUSTOM: 'Đặt làm theo mẫu',
 };
 
-// Cấu hình trạng thái kế tiếp trong quy trình tuần tự
+// Cấu hình trạng thái kế tiếp trong quy trình tại xưởng (không chuyển sang COMPLETED tại trang này)
 const NEXT_STATUS_CONFIG = {
   NEW: {
     nextStatus: 'CONFIRMED',
     actionLabel: 'Tiếp nhận đơn',
     nextLabel: 'Đã xác nhận',
     buttonClass: 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100',
-    icon: CheckCircle2,
-  },
-  READY_TO_DELIVER: {
-    nextStatus: 'COMPLETED',
-    actionLabel: 'Xác nhận hoàn thành',
-    nextLabel: 'Hoàn thành',
-    buttonClass: 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
     icon: CheckCircle2,
   },
 };
@@ -775,8 +766,7 @@ export function ManageOrdersPage() {
     const readyToDeliver = orders.filter((o) => o.status === 'READY_TO_DELIVER').length;
     const completed = orders.filter((o) => o.status === 'COMPLETED').length;
     const underInspection = orders.filter((o) => o.status === 'UNDER_INSPECTION').length;
-    const delivering = orders.filter((o) => o.status === 'DELIVERING').length;
-    return { total, confirmed, inProduction, readyToDeliver, completed, underInspection, delivering };
+    return { total, confirmed, inProduction, readyToDeliver, completed, underInspection };
   }, [pagination.totalItems, orders]);
 
   return (
@@ -879,7 +869,6 @@ export function ManageOrdersPage() {
             { key: 'IN_PRODUCTION', label: 'Đang sản xuất', count: stats.inProduction },
             { key: 'UNDER_INSPECTION', label: 'Chờ nghiệm thu', count: stats.underInspection },
             { key: 'READY_TO_DELIVER', label: 'Sẵn sàng giao', count: stats.readyToDeliver },
-            { key: 'DELIVERING', label: 'Đang giao hàng', count: stats.delivering },
             { key: 'COMPLETED', label: 'Hoàn thành', count: stats.completed }
           ].map((tab) => {
             const isActive = statusFilter === tab.key;
@@ -982,6 +971,8 @@ export function ManageOrdersPage() {
                 <th className="py-3 pl-4 pr-3 sm:pl-6">Mã đơn</th>
                 <th className="px-3 py-3">Loại đơn</th>
                 <th className="px-3 py-3">Khách hàng</th>
+                <th className="px-3 py-3">Số điện thoại</th>
+                <th className="px-3 py-3">Sản phẩm</th>
                 <th className="px-3 py-3">Phụ trách</th>
                 <th className="px-3 py-3 text-center">Trạng thái</th>
                 <th className="px-3 py-3 text-right">Tổng tiền</th>
@@ -1053,6 +1044,12 @@ export function ManageOrdersPage() {
                           <span>{order.contactPhone}</span>
                         </div>
                       </td>
+                      <td className="px-3 py-3.5 font-mono text-stone-600">
+                        {order.contactPhone || '—'}
+                      </td>
+                      <td className="px-3 py-3.5 font-medium text-stone-900">
+                        {order.items?.map((item) => item.productName).join(", ")}
+                      </td>
 
                       {/* Phụ trách */}
                       <td className="whitespace-nowrap px-3 py-3.5">
@@ -1092,7 +1089,7 @@ export function ManageOrdersPage() {
                       {/* Thao tác */}
                       <td className="whitespace-nowrap py-3.5 pl-3 pr-4 text-center sm:pr-6">
                         <div className="inline-flex items-center justify-center gap-1.5">
-                          {/* 1. Nếu có cấu hình trạng thái kế tiếp (NEW hoặc READY_TO_DELIVER) */}
+                          {/* 1. Nếu có cấu hình trạng thái kế tiếp (NEW -> CONFIRMED) */}
                           {nextConfig && (
                             <button
                               type="button"

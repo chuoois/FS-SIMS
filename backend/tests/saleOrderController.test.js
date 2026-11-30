@@ -163,6 +163,9 @@ describe('saleOrderController', () => {
         })
       );
       expect(getOrdersModel).toHaveBeenCalledTimes(1);
+      expect(getOrdersModel).toHaveBeenCalledWith(
+        expect.objectContaining({ excludeCancelled: true })
+      );
     });
   });
 

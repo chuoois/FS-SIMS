@@ -103,6 +103,40 @@ describe('OrdersPage Component', () => {
       expect(screen.getByText('ORD-20261124-0002')).toBeInTheDocument();
       expect(screen.getByText('Hoàng Lan Anh')).toBeInTheDocument();
     });
+
+    expect(screen.queryByRole('button', { name: /Đang giao/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Đã hủy/i })).not.toBeInTheDocument();
+  });
+
+  it('does not display CANCELLED orders even if present in API response', async () => {
+    saleOrderService.getOrders.mockResolvedValueOnce({
+      data: [
+        ...mockOrders,
+        {
+          orderId: 109,
+          orderCode: 'ORD-20261124-0009',
+          contactName: 'Đơn Hủy Cũ',
+          contactPhone: '0900111999',
+          orderType: 'CUSTOM',
+          totalAmount: 10000000,
+          depositAmount: 3000000,
+          paidAmount: 3000000,
+          remainingAmount: 7000000,
+          status: 'CANCELLED',
+          items: [],
+        },
+      ],
+      pagination: { currentPage: 1, totalPages: 1, totalItems: 2, itemsPerPage: 10 },
+    });
+
+    render(<OrdersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261124-0001')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByText('ORD-20261124-0009')).not.toBeInTheDocument();
+    expect(screen.queryByText('Đơn Hủy Cũ')).not.toBeInTheDocument();
   });
 
   it('filters orders when clicking a status tab', async () => {

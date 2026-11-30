@@ -135,7 +135,7 @@ describe('ManageOrdersPage Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Tổng đơn hàng')).toBeInTheDocument();
       expect(screen.getAllByText('Đã xác nhận').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText('Đang gia công').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText('Đang sản xuất').length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText('Đã hoàn thành').length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText('3').length).toBeGreaterThanOrEqual(1);
     });
@@ -232,6 +232,38 @@ describe('ManageOrdersPage Component', () => {
     });
   });
 
+  it('does not show Xác nhận hoàn thành button for READY_TO_DELIVER orders in table or detail modal', async () => {
+    const user = userEvent.setup();
+    const readyOrder = {
+      ...mockOrders[0],
+      orderId: 105,
+      orderCode: 'ORD-20261124-0005',
+      status: 'READY_TO_DELIVER',
+      statusLabel: 'Sẵn sàng giao',
+    };
+    orderManagementService.getOrders.mockResolvedValueOnce({
+      orders: [readyOrder],
+      pagination: { totalItems: 1, totalPages: 1, currentPage: 1, itemsPerPage: 10 },
+    });
+    orderManagementService.getOrderDetail.mockResolvedValueOnce({ order: readyOrder });
+
+    render(<ManageOrdersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261124-0005')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('button', { name: /Xác nhận hoàn thành/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Chi tiết/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Chi tiết đơn hàng —/i)).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('button', { name: /Xác nhận hoàn thành/i })).not.toBeInTheDocument();
+  });
+
   it('does not render any cancel button or CANCELLED status tab', async () => {
     render(<ManageOrdersPage />);
 
@@ -241,6 +273,7 @@ describe('ManageOrdersPage Component', () => {
 
     expect(screen.queryByRole('button', { name: /^Hủy$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Đã hủy/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Đang giao hàng/i })).not.toBeInTheDocument();
     expect(screen.queryByText('Xác nhận hủy đơn hàng')).not.toBeInTheDocument();
   });
 
