@@ -143,7 +143,7 @@ export const ManageFinancialReportsPage = () => {
       setSummary(res?.summary || null);
     } catch (err) {
       console.error('Lỗi khi tải tổng quan tài chính:', err);
-      toast.error('Không thể tải tổng quan tài chính');
+      
     } finally {
       setSummaryLoading(false);
     }
@@ -166,7 +166,7 @@ export const ManageFinancialReportsPage = () => {
       }
     } catch (err) {
       console.error('Lỗi khi tải danh sách đơn hàng tài chính:', err);
-      toast.error('Không thể tải danh sách đơn hàng');
+     
     } finally {
       setOrdersLoading(false);
     }
@@ -188,7 +188,7 @@ export const ManageFinancialReportsPage = () => {
       }
     } catch (err) {
       console.error('Lỗi khi tải danh sách phiếu nhập kho:', err);
-      toast.error('Không thể tải danh sách phiếu nhập');
+
     } finally {
       setReceiptsLoading(false);
     }

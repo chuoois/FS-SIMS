@@ -32,6 +32,11 @@ export const ORDER_REQUEST_STATUS_MAP = {
     icon: Clock,
     className: 'bg-amber-50 text-amber-800 border-amber-200',
   },
+  DRAFT: {
+    label: 'Chờ ký hợp đồng',
+    icon: Clock,
+    className: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
   DESIGNING: {
     label: 'Chờ thiết kế',
     icon: RotateCw,
