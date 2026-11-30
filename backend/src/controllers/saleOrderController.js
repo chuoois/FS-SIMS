@@ -326,7 +326,7 @@ async function deliverOrder(req, res) {
 
 /**
  * 8. POST /api/sale-orders/orders/:id/complete
- * Sales xác nhận giao hàng thành công -> Hoàn tất đơn COMPLETED
+ * Sales xác nhận giao hàng thành công & tất toán -> Hoàn tất đơn COMPLETED
  */
 async function completeOrder(req, res) {
   try {
@@ -337,7 +337,12 @@ async function completeOrder(req, res) {
     }
 
     const updatedBy = req.user?.email || req.user?.full_name || "Sales";
-    const order = await completeDeliveryModel(orderId, { updatedBy });
+    const { settleRemaining, paymentNote, note } = req.body || {};
+    const order = await completeDeliveryModel(orderId, {
+      updatedBy,
+      settleRemaining,
+      paymentNote: paymentNote ?? note,
+    });
 
     const orderDTO = toOrderDTO(order);
     const responsePayload = buildSuccessResponse({
