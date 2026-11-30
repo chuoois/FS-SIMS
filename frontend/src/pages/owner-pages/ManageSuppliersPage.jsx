@@ -849,12 +849,15 @@ export const ManageSuppliersPage = () => {
       {/* MODAL 2: CHỈNH SỬA THÔNG TIN NHÀ CUNG CẤP              */}
       {/* ═════════════════════════════════════════════════════ */}
       {isEditOpen && selectedSupplier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-stone-900/60 p-4 backdrop-blur-xs">
-          <div className="relative my-8 w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-stone-200 overflow-hidden">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4"
+          onClick={(e) => e.target === e.currentTarget && !submitting && setIsEditOpen(false)}
+        >
+          <div className="relative my-8 w-full max-w-xl rounded-xl bg-white shadow-xl border border-stone-200 overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-stone-200 px-6 py-4 bg-stone-50/50">
               <div className="flex items-center gap-3">
-                <div className="rounded-xl bg-amber-100 p-2 text-amber-900">
+                <div className="rounded-lg bg-amber-100 p-2 text-amber-900">
                   <Pencil className="h-5 w-5" />
                 </div>
                 <div>
@@ -867,7 +870,7 @@ export const ManageSuppliersPage = () => {
               <button
                 type="button"
                 onClick={() => setIsEditOpen(false)}
-                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 focus-visible:outline-none"
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                 aria-label="Đóng form chỉnh sửa"
               >
                 <X className="h-5 w-5" />
@@ -877,7 +880,7 @@ export const ManageSuppliersPage = () => {
             {/* Form */}
             <form onSubmit={handleEditSubmit} className="max-h-[75vh] overflow-y-auto p-6 space-y-4 text-xs">
               {/* Thẻ hiển thị mã NCC - cố định */}
-              <div className="rounded-xl border border-stone-200 bg-stone-100/70 p-3">
+              <div className="rounded-lg border border-stone-200 bg-stone-100/70 p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-stone-500">Mã nhà cung cấp</span>
                   <span className="rounded-md bg-stone-200 px-2 py-0.5 text-[11px] font-medium text-stone-600">
@@ -959,14 +962,14 @@ export const ManageSuppliersPage = () => {
                 <button
                   type="button"
                   onClick={() => setIsEditOpen(false)}
-                  className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 shadow-xs hover:bg-stone-50 active:scale-95"
+                  className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 transition motion-reduce:transition-none hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                 >
                   Hủy bỏ
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-amber-950 active:scale-95 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-4 py-2 text-xs font-semibold text-white transition motion-reduce:transition-none hover:bg-amber-950 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                 >
                   {submitting && <RotateCw className="h-3.5 w-3.5 animate-spin" />}
                   <span>Lưu thay đổi</span>
@@ -981,13 +984,16 @@ export const ManageSuppliersPage = () => {
       {/* MODAL 3: XEM CHI TIẾT & LỊCH SỬ PHIẾU NHẬP            */}
       {/* ═════════════════════════════════════════════════════ */}
       {isDetailOpen && selectedSupplier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-stone-900/60 p-4 backdrop-blur-xs">
-          <div className="relative my-8 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-stone-200">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4"
+          onClick={(e) => e.target === e.currentTarget && setIsDetailOpen(false)}
+        >
+          <div className="relative my-8 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl border border-stone-200">
             {/* Header */}
             <div className="border-b border-stone-200 bg-stone-50/50 px-6 py-4 flex-shrink-0">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-900 text-base font-bold text-white shadow-xs">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-amber-900 text-base font-bold text-white">
                     {selectedSupplier.supplier_name?.charAt(0)?.toUpperCase() || 'N'}
                   </div>
                   <div>
@@ -1002,7 +1008,7 @@ export const ManageSuppliersPage = () => {
                 <button
                   type="button"
                   onClick={() => setIsDetailOpen(false)}
-                  className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 focus-visible:outline-none"
+                  className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                   aria-label="Đóng chi tiết nhà cung cấp"
                 >
                   <X className="h-5 w-5" />
@@ -1012,7 +1018,7 @@ export const ManageSuppliersPage = () => {
 
             <div className="overflow-y-auto flex-1 p-6 space-y-6 text-xs">
               {/* Thông tin doanh nghiệp */}
-              <div className="rounded-xl border border-stone-200 bg-stone-50/50 p-4">
+              <div className="rounded-lg border border-stone-200 bg-stone-50/50 p-4">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-stone-700 mb-3">
                   Thông tin doanh nghiệp
                 </h3>
@@ -1062,13 +1068,13 @@ export const ManageSuppliersPage = () => {
                     <span className="text-xs font-medium text-stone-500">Đang tải lịch sử phiếu nhập...</span>
                   </div>
                 ) : !detailData?.materialReceipts || detailData.materialReceipts.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-stone-300 p-6 text-center text-stone-500">
+                  <div className="rounded-lg border border-dashed border-stone-300 p-6 text-center text-stone-500">
                     <Package className="mx-auto mb-2 h-7 w-7 text-stone-300" />
                     <p className="font-semibold text-xs text-stone-700">Chưa có phiếu nhập nào từ nhà cung cấp này</p>
                     <p className="text-[11px] text-stone-400 mt-0.5">Nhà cung cấp này có thể xóa an toàn khi chưa phát sinh giao dịch nhập kho.</p>
                   </div>
                 ) : (
-                  <div className="overflow-hidden rounded-xl border border-stone-200">
+                  <div className="overflow-hidden rounded-lg border border-stone-200">
                     <table className="min-w-full text-left text-xs divide-y divide-stone-200">
                       <thead className="bg-stone-50 text-stone-700 font-semibold">
                         <tr>
@@ -1093,12 +1099,12 @@ export const ManageSuppliersPage = () => {
                             </td>
                             <td className="px-3.5 py-2.5 text-center">
                               <span
-                                className={`rounded px-2 py-0.5 font-semibold text-[11px] ${
+                                className={`inline-flex items-center rounded-md border px-2 py-0.5 font-semibold text-[11px] ${
                                   r.status === 'CONFIRMED'
-                                    ? 'bg-emerald-100 text-emerald-800'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                     : r.status === 'DRAFT'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : 'bg-rose-100 text-rose-800'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : 'bg-rose-50 text-rose-800 border-rose-200'
                                 }`}
                               >
                                 {r.status}
@@ -1121,7 +1127,7 @@ export const ManageSuppliersPage = () => {
               <button
                 type="button"
                 onClick={() => setIsDetailOpen(false)}
-                className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 shadow-xs hover:bg-stone-50"
+                className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 transition motion-reduce:transition-none hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
               >
                 Đóng
               </button>
@@ -1134,10 +1140,13 @@ export const ManageSuppliersPage = () => {
       {/* MODAL 4: XÁC NHẬN XÓA NHÀ CUNG CẤP                    */}
       {/* ═════════════════════════════════════════════════════ */}
       {isDeleteOpen && selectedSupplier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-xs">
-          <div className="relative w-full max-w-md overflow-hidden rounded-2xl bg-white p-6 shadow-2xl border border-stone-200">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={(e) => e.target === e.currentTarget && !submitting && setIsDeleteOpen(false)}
+        >
+          <div className="relative w-full max-w-md overflow-hidden rounded-xl bg-white p-6 shadow-xl border border-stone-200">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-700">
                 <Trash2 className="h-5 w-5" />
               </div>
               <div>
@@ -1151,15 +1160,15 @@ export const ManageSuppliersPage = () => {
             {deleteConflict ? (
               // Trường hợp 409: Có phiếu nhập kho liên quan
               <div className="mt-4 space-y-4 text-xs">
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-800 leading-relaxed">
+                <div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-rose-800 leading-relaxed">
                   <p className="font-bold text-rose-900 mb-1">
                     Cảnh báo ràng buộc toàn vẹn dữ liệu
                   </p>
                   <p>{deleteConflict.detail || deleteConflict.message}</p>
                 </div>
 
-                <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-stone-600">
-                  <p className="font-bold text-stone-800 mb-1">💡 Gợi ý giải pháp:</p>
+                <div className="rounded-lg border border-stone-200 bg-stone-50 p-3.5 text-stone-600">
+                  <p className="font-bold text-stone-800 mb-1">Gợi ý giải pháp:</p>
                   <p>
                     Để đảm bảo toàn vẹn dữ liệu kế toán và lịch sử kho hàng, hệ thống khuyến nghị chuyển trạng thái sang{' '}
                     <strong>Ngừng hoạt động (INACTIVE)</strong>. Khi đó, NCC này sẽ không thể chọn khi tạo phiếu nhập mới.
@@ -1170,7 +1179,7 @@ export const ManageSuppliersPage = () => {
                   <button
                     type="button"
                     onClick={() => setIsDeleteOpen(false)}
-                    className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                    className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 transition motion-reduce:transition-none hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                   >
                     Đóng
                   </button>
@@ -1178,7 +1187,7 @@ export const ManageSuppliersPage = () => {
                     type="button"
                     disabled={submitting}
                     onClick={handleQuickDeactivate}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-amber-950 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-4 py-2 text-xs font-semibold text-white transition motion-reduce:transition-none hover:bg-amber-950 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                   >
                     {submitting && <RotateCw className="h-3.5 w-3.5 animate-spin" />}
                     <span>Chuyển sang INACTIVE</span>
@@ -1196,14 +1205,14 @@ export const ManageSuppliersPage = () => {
                 </p>
 
                 <p className="mt-3 rounded-lg border border-stone-200 bg-stone-50 p-3 text-[11px] text-stone-500">
-                  ⚠️ Lưu ý: Hệ thống chỉ cho phép xóa khi nhà cung cấp này chưa từng phát sinh bất kỳ phiếu nhập nguyên vật liệu nào.
+                  Lưu ý: Hệ thống chỉ cho phép xóa khi nhà cung cấp này chưa từng phát sinh bất kỳ phiếu nhập nguyên vật liệu nào.
                 </p>
 
                 <div className="mt-6 flex items-center justify-end gap-2.5">
                   <button
                     type="button"
                     onClick={() => setIsDeleteOpen(false)}
-                    className="rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                    className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 transition motion-reduce:transition-none hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                   >
                     Hủy bỏ
                   </button>
@@ -1211,7 +1220,7 @@ export const ManageSuppliersPage = () => {
                     type="button"
                     disabled={submitting}
                     onClick={handleDeleteConfirm}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-rose-700 active:scale-95 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition motion-reduce:transition-none hover:bg-rose-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
                   >
                     {submitting && <RotateCw className="h-3.5 w-3.5 animate-spin" />}
                     <span>Xác nhận Xóa</span>
