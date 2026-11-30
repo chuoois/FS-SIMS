@@ -2,7 +2,7 @@ jest.mock('../src/models/ProductionOrderModel', () => ({
   findProductionOrderById: jest.fn(),
   getAllProductionOrders: jest.fn(),
   createProductionOrder: jest.fn(),
-  assignLeaderToOrder: jest.fn(),
+  updateProductionOrderStatus: jest.fn(),
   cancelProductionOrder: jest.fn(),
   getEligibleCustomerOrders: jest.fn(),
 }));
@@ -28,7 +28,7 @@ const {
   findProductionOrderById,
   getAllProductionOrders,
   createProductionOrder,
-  assignLeaderToOrder,
+  updateProductionOrderStatus,
   cancelProductionOrder,
   getEligibleCustomerOrders,
 } = require('../src/models/ProductionOrderModel');
@@ -42,7 +42,7 @@ const {
   getEligibleOrders,
   getStaffLeadersList,
   createProductionOrderHandler,
-  assignLeader,
+  updateProductionOrderStatusHandler,
   cancelProductionOrderHandler,
   getProductionOrderDetail,
   uploadDesignImages,
@@ -53,6 +53,8 @@ const { ApiError } = require('../src/utils/ApiError');
 const {
   normalizeProductionStatusFilter,
   resolveEffectiveProductionStatus,
+  validateCreateProductionOrderInput,
+  validatePlannedEndBeforeExpectedDate,
 } = require('../src/utils/productionOrderValidator');
 const { toOrderManagementDTO } = require('../src/utils/orderManagementValidator');
 const { stripInspectionImageTagsFromNote } = require('../src/utils/saleOrderValidator');
@@ -85,6 +87,7 @@ describe('productionOrderController Unit Tests', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     next = jest.fn();
+    getStaffLeaders.mockResolvedValue([{ user_account_id: 3, full_name: 'Lê Văn Hùng' }]);
   });
 
   describe('getProductionOrders', () => {
@@ -208,6 +211,28 @@ describe('productionOrderController Unit Tests', () => {
       expect(resolveEffectiveProductionStatus('ASSIGNED', 'READY_TO_DELIVER', 10)).toBe('COMPLETED');
       expect(resolveEffectiveProductionStatus('CANCELLED', 'CONFIRMED', 10)).toBe('CANCELLED');
       expect(resolveEffectiveProductionStatus('ASSIGNED', 'CANCELLED', 10)).toBe('CANCELLED');
+    });
+
+    it('validates planned_end must be at least 1 day earlier than committed expected_date', () => {
+      expect(validatePlannedEndBeforeExpectedDate('2026-12-19', '2026-12-20')).toEqual({ isValid: true });
+      expect(validatePlannedEndBeforeExpectedDate('2026-12-20', null)).toEqual({ isValid: true });
+
+      const equalResult = validatePlannedEndBeforeExpectedDate('2026-12-20', '2026-12-20');
+      expect(equalResult.isValid).toBe(false);
+      expect(equalResult.error).toContain('sớm hơn ngày giao/hoàn thành đã cam kết (20/12/2026) ít nhất 1 ngày');
+
+      const afterResult = validatePlannedEndBeforeExpectedDate('2026-12-21', '2026-12-20');
+      expect(afterResult.isValid).toBe(false);
+      expect(afterResult.error).toContain('không được trùng hoặc vượt quá');
+
+      const inputResult = validateCreateProductionOrderInput({
+        order_id: 1,
+        planned_start: '2026-12-01',
+        planned_end: '2026-12-20',
+        expected_date: '2026-12-20',
+      });
+      expect(inputResult.isValid).toBe(false);
+      expect(inputResult.error).toContain('20/12/2026');
     });
   });
 
@@ -347,21 +372,24 @@ describe('productionOrderController Unit Tests', () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 201,
-          message: 'Tạo lệnh gia công thành công.',
+          message: 'Tạo lệnh gia công và giao việc cho thợ thành công.',
           data: expect.objectContaining({ production_id: 101 }),
         })
       );
     });
 
-    it('creates production order successfully without assigned_to (assignedTo is undefined/null)', async () => {
+    it('auto-assigns the sole active workshop worker when assigned_to is omitted', async () => {
+      getStaffLeaders.mockResolvedValue([
+        { user_account_id: 3, full_name: 'Lê Văn Hùng' },
+      ]);
       createProductionOrder.mockResolvedValue({ production_id: 102 });
       findProductionOrderById.mockResolvedValue({
         production_id: 102,
         production_code: 'LGC-202611-0002',
-        production_type: 'READY',
+        production_type: 'CUSTOM',
         order_id: 2,
-        status: 'ASSIGNED',
-        assigned_to: null,
+        status: 'IN_PROGRESS',
+        assigned_to: 3,
         planned_start: '2026-11-25',
         planned_end: '2026-12-05',
       });
@@ -377,22 +405,43 @@ describe('productionOrderController Unit Tests', () => {
 
       await createProductionOrderHandler(req, res, next);
 
+      expect(getStaffLeaders).toHaveBeenCalledTimes(1);
       expect(createProductionOrder).toHaveBeenCalledWith(
         expect.objectContaining({
           orderId: 2,
           plannedStart: '2026-11-25',
           plannedEnd: '2026-12-05',
-          assignedTo: null,
+          assignedTo: 3,
         })
       );
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 201,
-          message: 'Tạo lệnh gia công thành công.',
-          data: expect.objectContaining({ production_id: 102 }),
+          message: 'Tạo lệnh gia công và giao việc cho thợ thành công.',
+          data: expect.objectContaining({ production_id: 102, assigned_to: 3 }),
         })
       );
+    });
+
+    it('calls next with ApiError 400 when no active workshop worker exists', async () => {
+      getStaffLeaders.mockResolvedValue([]);
+
+      const req = createRequest({
+        body: {
+          order_id: 2,
+          planned_start: '2026-11-25',
+          planned_end: '2026-12-05',
+        },
+      });
+      const res = createResponse();
+
+      await createProductionOrderHandler(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+      expect(next.mock.calls[0][0].detail).toContain('Chưa có tài khoản thợ xưởng');
+      expect(createProductionOrder).not.toHaveBeenCalled();
     });
 
     it('calls next with ApiError 400 when order already has production order', async () => {
@@ -415,14 +464,37 @@ describe('productionOrderController Unit Tests', () => {
       expect(next.mock.calls[0][0].statusCode).toBe(400);
       expect(next.mock.calls[0][0].detail).toContain('đã có lệnh gia công');
     });
+
+    it('calls next with ApiError 400 when planned_end is not earlier than committed expected_date', async () => {
+      createProductionOrder.mockRejectedValue(
+        new Error(
+          'Ngày hoàn thành dự kiến phải sớm hơn ngày giao/hoàn thành đã cam kết (20/12/2026) ít nhất 1 ngày, không được trùng hoặc vượt quá.'
+        )
+      );
+
+      const req = createRequest({
+        body: {
+          order_id: 1,
+          planned_start: '2026-12-01',
+          planned_end: '2026-12-20',
+        },
+      });
+      const res = createResponse();
+
+      await createProductionOrderHandler(req, res, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(ApiError));
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+      expect(next.mock.calls[0][0].detail).toContain('sớm hơn ngày giao/hoàn thành đã cam kết');
+    });
   });
 
-  describe('assignLeader', () => {
+  describe('updateProductionOrderStatusHandler', () => {
     it('calls next with ApiError 400 when id is invalid', async () => {
       const req = createRequest({ params: { id: 'abc' } });
       const res = createResponse();
 
-      await assignLeader(req, res, next);
+      await updateProductionOrderStatusHandler(req, res, next);
 
       expect(next).toHaveBeenCalledWith(expect.any(ApiError));
       expect(next.mock.calls[0][0].statusCode).toBe(400);
@@ -431,50 +503,52 @@ describe('productionOrderController Unit Tests', () => {
     it('calls next with ApiError 404 when production order is not found', async () => {
       findProductionOrderById.mockResolvedValue(null);
 
-      const req = createRequest({ params: { id: '999' } });
+      const req = createRequest({ params: { id: '999' }, body: { status: 'SUBMITTED' } });
       const res = createResponse();
 
-      await assignLeader(req, res, next);
+      await updateProductionOrderStatusHandler(req, res, next);
 
       expect(next).toHaveBeenCalledWith(expect.any(ApiError));
       expect(next.mock.calls[0][0].statusCode).toBe(404);
     });
 
-    it('calls next with ApiError 400 when validation fails', async () => {
+    it('calls next with ApiError 400 when validation fails or COMPLETED is sent directly', async () => {
       findProductionOrderById.mockResolvedValue({ production_id: 101 });
 
-      const req = createRequest({ params: { id: '101' }, body: {} });
+      const req = createRequest({ params: { id: '101' }, body: { status: 'COMPLETED' } });
       const res = createResponse();
 
-      await assignLeader(req, res, next);
+      await updateProductionOrderStatusHandler(req, res, next);
 
       expect(next).toHaveBeenCalledWith(expect.any(ApiError));
       expect(next.mock.calls[0][0].statusCode).toBe(400);
+      expect(next.mock.calls[0][0].detail).toContain('Duyệt nghiệm thu');
     });
 
-    it('assigns leader successfully and returns 200 with data', async () => {
-      findProductionOrderById.mockResolvedValue({ production_id: 101 });
-      assignLeaderToOrder.mockResolvedValue({
+    it('updates execution status successfully and returns 200 with data', async () => {
+      findProductionOrderById.mockResolvedValue({ production_id: 101, status: 'IN_PROGRESS' });
+      updateProductionOrderStatus.mockResolvedValue({
         production_id: 101,
         production_code: 'LGC-202611-0001',
-        status: 'ASSIGNED',
-        assigned_to: 10,
+        status: 'SUBMITTED',
+        assigned_to: 3,
       });
 
       const req = createRequest({
         params: { id: '101' },
-        body: { assigned_to: 10 },
+        body: { status: 'SUBMITTED' },
       });
       const res = createResponse();
 
-      await assignLeader(req, res, next);
+      await updateProductionOrderStatusHandler(req, res, next);
 
+      expect(updateProductionOrderStatus).toHaveBeenCalledWith(101, 'SUBMITTED', 'owner@example.com');
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 200,
-          message: 'Gán trưởng nhóm thành công.',
-          data: expect.objectContaining({ production_id: 101, assigned_to: 10 }),
+          message: 'Cập nhật trạng thái lệnh gia công thành công.',
+          data: expect.objectContaining({ production_id: 101, status: 'SUBMITTED', assigned_to: 3 }),
         })
       );
     });

@@ -4,6 +4,7 @@ const { UserAccount } = require('./userAccount.model');
 const {
   normalizeProductionStatusFilter,
   resolveEffectiveProductionStatus,
+  validatePlannedEndBeforeExpectedDate,
 } = require('../utils/productionOrderValidator');
 
 // Lazy-load CustomerOrder để tránh circular dependency
@@ -200,7 +201,7 @@ async function findProductionOrderById(productionId) {
       include.push({
         model: CustomerOrder,
         as: 'customerOrder',
-        attributes: ['order_id', 'order_code', 'order_type', 'status', 'contact_name'],
+        attributes: ['order_id', 'order_code', 'order_type', 'status', 'contact_name', 'expected_date'],
         include: orderInclude,
         required: false,
       });
@@ -471,7 +472,7 @@ async function getAllProductionOrders({
       include.push({
         model: CustomerOrder,
         as: 'customerOrder',
-        attributes: ['order_id', 'order_code', 'order_type', 'status', 'contact_name'],
+        attributes: ['order_id', 'order_code', 'order_type', 'status', 'contact_name', 'expected_date'],
         include: orderInclude,
         required: false,
       });
@@ -567,10 +568,29 @@ async function generateNextProductionOrderCode() {
 }
 
 /**
- * Tạo mới lệnh gia công từ đơn hàng khách hàng đã CONFIRMED và là loại CUSTOM
+ * Tìm ID của người thợ xưởng duy nhất (LEADERSTAFF) đang ACTIVE
+ */
+async function resolveSoleWorkshopWorkerId() {
+  const { getStaffLeaders } = require('./userAccount.model');
+  if (typeof getStaffLeaders !== 'function') return null;
+  const leaders = await getStaffLeaders();
+  const soleWorker = Array.isArray(leaders) && leaders.length > 0 ? leaders[0] : null;
+  return soleWorker ? (soleWorker.user_account_id || soleWorker.userAccountId || null) : null;
+}
+
+/**
+ * Tạo mới lệnh gia công từ đơn hàng khách hàng đã CONFIRMED/IN_PRODUCTION
+ * Mặc định giao công việc cho người thợ duy nhất (LEADERSTAFF) đang hoạt động
  */
 async function createProductionOrder({ orderId, plannedStart, plannedEnd, assignedTo, assigned_to, createBy }) {
-  const targetAssignedTo = assignedTo || assigned_to || null;
+  let targetAssignedTo = assignedTo || assigned_to || null;
+  if (!targetAssignedTo) {
+    targetAssignedTo = await resolveSoleWorkshopWorkerId();
+  }
+  if (!targetAssignedTo) {
+    throw new Error('Chưa có tài khoản thợ xưởng đang hoạt động để mặc định giao việc.');
+  }
+
   return sequelize.transaction(async (t) => {
     const CustomerOrder = getCustomerOrder();
 
@@ -581,6 +601,11 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
     }
     if (order.status !== 'IN_PRODUCTION' && order.status !== 'CONFIRMED') {
       throw new Error(`Đơn hàng phải ở trạng thái Đã xác nhận (CONFIRMED) hoặc Đang xử lý (IN_PRODUCTION) để tạo lệnh gia công (trạng thái hiện tại: ${order.status}).`);
+    }
+
+    const commitmentCheck = validatePlannedEndBeforeExpectedDate(plannedEnd, order.expected_date);
+    if (!commitmentCheck.isValid) {
+      throw new Error(commitmentCheck.error);
     }
 
     // Kiểm tra đã có lệnh gia công đang hoạt động chưa
@@ -602,10 +627,10 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
         production_code: code,
         production_type: order.order_type || 'CUSTOM',
         order_id: orderId,
-        status: targetAssignedTo ? 'IN_PROGRESS' : 'ASSIGNED',
+        status: 'IN_PROGRESS',
         planned_start: plannedStart || null,
         planned_end: plannedEnd || null,
-        assigned_to: targetAssignedTo || null,
+        assigned_to: targetAssignedTo,
         createby: createBy || 'system',
       },
       { transaction: t }
@@ -636,13 +661,13 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
       console.warn('Không thể sao chép item sang production_order_item:', errItem.message);
     }
 
-    // Cập nhật trạng thái đơn hàng sang IN_PRODUCTION và đồng bộ người phụ trách nếu chưa có
-    const orderUpdatePayload = { modifieby: createBy || 'system' };
+    // Cập nhật trạng thái đơn hàng sang IN_PRODUCTION và đồng bộ thợ phụ trách duy nhất
+    const orderUpdatePayload = {
+      modifieby: createBy || 'system',
+      assigned_to: targetAssignedTo,
+    };
     if (order.status !== 'IN_PRODUCTION') {
       orderUpdatePayload.status = 'IN_PRODUCTION';
-    }
-    if (targetAssignedTo && !order.assigned_to) {
-      orderUpdatePayload.assigned_to = targetAssignedTo;
     }
     await CustomerOrder.update(orderUpdatePayload, { where: { order_id: orderId }, transaction: t });
 
@@ -651,44 +676,54 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
 }
 
 /**
- * Gán trưởng nhóm sản xuất cho lệnh gia công
+ * Cập nhật trạng thái thực hiện lệnh gia công (IN_PROGRESS / SUBMITTED) và đồng bộ đơn hàng liên kết
  */
-async function assignLeaderToOrder(productionId, assignedTo, modifieBy) {
-  const po = await ProductionOrder.findByPk(productionId);
-  if (!po) {
-    throw new Error('Không tìm thấy lệnh gia công.');
-  }
-  if (po.status === 'CANCELLED') {
-    throw new Error('Không thể gán trưởng nhóm cho lệnh gia công đã hủy.');
-  }
-  if (po.status === 'COMPLETED') {
-    throw new Error('Không thể gán trưởng nhóm cho lệnh gia công đã hoàn thành.');
-  }
-
-  const nextStatus =
-    po.status === 'ASSIGNED' || po.status === 'DRAFT' ? 'IN_PROGRESS' : po.status;
-  await po.update({
-    assigned_to: assignedTo,
-    status: nextStatus,
-    modifieby: modifieBy || 'system',
-  });
-
-  // Tự động đồng bộ phân công sang bảng customer_order nếu có liên kết đơn hàng
-  if (po.order_id) {
-    try {
-      const CustomerOrder = getCustomerOrder();
-      if (isModel(CustomerOrder)) {
-        const linkedOrder = await CustomerOrder.findByPk(po.order_id);
-        const orderPatch = { assigned_to: assignedTo, modifieby: modifieBy || 'system' };
-        if (linkedOrder && linkedOrder.status === 'CONFIRMED') {
-          orderPatch.status = 'IN_PRODUCTION';
-        }
-        await CustomerOrder.update(orderPatch, { where: { order_id: po.order_id } });
-      }
-    } catch (ordErr) {
-      console.warn('[assignLeaderToOrder] Không thể đồng bộ sang customer_order:', ordErr.message);
+async function updateProductionOrderStatus(productionId, nextStatus, modifieBy) {
+  await sequelize.transaction(async (t) => {
+    const po = await ProductionOrder.findByPk(productionId, { transaction: t });
+    if (!po) {
+      throw new Error('Không tìm thấy lệnh gia công.');
     }
-  }
+    if (po.status === 'CANCELLED') {
+      throw new Error('Không thể cập nhật trạng thái lệnh gia công đã hủy.');
+    }
+    if (po.status === 'COMPLETED') {
+      throw new Error('Lệnh gia công đã hoàn thành, không thể thay đổi trạng thái.');
+    }
+
+    const CustomerOrder = getCustomerOrder();
+    if (po.order_id && CustomerOrder && typeof CustomerOrder.findByPk === 'function') {
+      const linkedOrder = await CustomerOrder.findByPk(po.order_id, { transaction: t });
+      if (linkedOrder?.status === 'CANCELLED') {
+        throw new Error('Đơn hàng liên kết đã bị hủy.');
+      }
+      if (['READY_TO_DELIVER', 'DELIVERING', 'COMPLETED'].includes(linkedOrder?.status)) {
+        throw new Error('Đơn hàng liên kết đã hoàn tất gia công.');
+      }
+    }
+
+    const resolvedAssignedTo = po.assigned_to || (await resolveSoleWorkshopWorkerId());
+    await po.update(
+      {
+        status: nextStatus,
+        ...(resolvedAssignedTo ? { assigned_to: resolvedAssignedTo } : {}),
+        modifieby: modifieBy || 'system',
+      },
+      { transaction: t }
+    );
+
+    if (po.order_id && CustomerOrder && typeof CustomerOrder.update === 'function') {
+      const linkedOrderStatus = nextStatus === 'SUBMITTED' ? 'UNDER_INSPECTION' : 'IN_PRODUCTION';
+      await CustomerOrder.update(
+        {
+          status: linkedOrderStatus,
+          ...(resolvedAssignedTo ? { assigned_to: resolvedAssignedTo } : {}),
+          modifieby: modifieBy || 'system',
+        },
+        { where: { order_id: po.order_id }, transaction: t }
+      );
+    }
+  });
 
   return findProductionOrderById(productionId);
 }
@@ -753,7 +788,15 @@ async function getEligibleCustomerOrders() {
 
   return CustomerOrder.findAll({
     where,
-    attributes: ['order_id', 'order_code', 'order_type', 'status', 'contact_name', 'total_amount'],
+    attributes: [
+      'order_id',
+      'order_code',
+      'order_type',
+      'status',
+      'contact_name',
+      'total_amount',
+      'expected_date',
+    ],
     order: [['order_id', 'DESC']],
   });
 }
@@ -766,7 +809,7 @@ module.exports = {
   getAllProductionOrders,
   generateNextProductionOrderCode,
   createProductionOrder,
-  assignLeaderToOrder,
+  updateProductionOrderStatus,
   cancelProductionOrder,
   getEligibleCustomerOrders,
 };

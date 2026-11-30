@@ -38,7 +38,7 @@ export async function getEligibleOrders() {
 }
 
 /**
- * Lấy danh sách trưởng nhóm sản xuất (LEADERSTAFF) đang ACTIVE (cho dropdown gán trưởng nhóm)
+ * Lấy thông tin thợ xưởng (LEADERSTAFF) đang ACTIVE (hiển thị thợ phụ trách mặc định)
  * @returns {Promise<{ status: number, message: string, data: Array }>}
  */
 export async function getStaffLeaders() {
@@ -47,8 +47,8 @@ export async function getStaffLeaders() {
 }
 
 /**
- * Tạo mới lệnh gia công từ đơn hàng khách hàng
- * @param {{ order_id: number, planned_start: string, planned_end: string, assigned_to?: number }} data
+ * Tạo mới lệnh gia công từ đơn hàng khách hàng (mặc định giao cho thợ duy nhất)
+ * @param {{ order_id: number, planned_start: string, planned_end: string }} data
  * @returns {Promise<{ status: number, message: string, data: object }>}
  */
 export async function createProductionOrder(data) {
@@ -57,13 +57,13 @@ export async function createProductionOrder(data) {
 }
 
 /**
- * Gán trưởng nhóm sản xuất cho lệnh gia công
+ * Cập nhật trạng thái thực hiện lệnh gia công (IN_PROGRESS / SUBMITTED)
  * @param {number|string} id - production_id
- * @param {{ assigned_to: number }} data
+ * @param {{ status: string }} data
  * @returns {Promise<{ status: number, message: string, data: object }>}
  */
-export async function assignLeader(id, data) {
-  const response = await api.patch(`/production-orders/${id}/assign-leader`, data);
+export async function updateProductionOrderStatus(id, data) {
+  const response = await api.patch(`/production-orders/${id}/status`, data);
   return response.data;
 }
 

@@ -14,6 +14,13 @@ function isValidDateString(dateStr) {
   return !isNaN(d.getTime());
 }
 
+function formatLocalDateStr(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 /**
  * Validate query params cho bộ lọc Báo cáo Tài chính
  * @param {object} query
@@ -36,7 +43,7 @@ function validateFinancialReportQuery(query = {}) {
   }
 
   if (!endDate) {
-    endDate = now.toISOString().slice(0, 10);
+    endDate = formatLocalDateStr(now);
   } else if (!isValidDateString(endDate)) {
     return {
       isValid: false,

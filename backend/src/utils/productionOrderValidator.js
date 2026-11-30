@@ -7,12 +7,55 @@
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
+ * Chuẩn hóa giá trị ngày về chuỗi YYYY-MM-DD theo lịch local
+ * @param {string|Date|null|undefined} value
+ * @returns {string|null}
+ */
+function normalizeDateOnly(value) {
+  if (!value) return null;
+  if (value instanceof Date) {
+    if (isNaN(value.getTime())) return null;
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+  const str = String(value).trim();
+  const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : null;
+}
+
+/**
+ * Kiểm tra ngày hoàn thành dự kiến (planned_end) phải sớm hơn ngày giao/hoàn thành đã cam kết (expected_date) ít nhất 1 ngày
+ * @param {string|Date} plannedEnd
+ * @param {string|Date|null|undefined} expectedDate
+ * @returns {{ isValid: boolean, error?: string }}
+ */
+function validatePlannedEndBeforeExpectedDate(plannedEnd, expectedDate) {
+  const normalizedEnd = normalizeDateOnly(plannedEnd);
+  const normalizedExpected = normalizeDateOnly(expectedDate);
+  if (!normalizedEnd || !normalizedExpected) {
+    return { isValid: true };
+  }
+
+  if (normalizedEnd >= normalizedExpected) {
+    const [y, m, d] = normalizedExpected.split('-');
+    return {
+      isValid: false,
+      error: `Ngày hoàn thành dự kiến phải sớm hơn ngày giao/hoàn thành đã cam kết (${d}/${m}/${y}) ít nhất 1 ngày, không được trùng hoặc vượt quá.`,
+    };
+  }
+
+  return { isValid: true };
+}
+
+/**
  * Validate dữ liệu đầu vào khi tạo lệnh gia công mới
  * @param {object} data
  * @returns {{ isValid: boolean, error?: string, value?: object }}
  */
 function validateCreateProductionOrderInput(data = {}) {
-  const { order_id, planned_start, planned_end, assigned_to, assignedTo } = data;
+  const { order_id, planned_start, planned_end, assigned_to, assignedTo, expected_date, expectedDate } = data;
 
   // 1. Kiểm tra order_id (bắt buộc, số nguyên dương)
   if (order_id === undefined || order_id === null || String(order_id).trim() === '') {
@@ -37,6 +80,14 @@ function validateCreateProductionOrderInput(data = {}) {
     return { isValid: false, error: 'Ngày kết thúc dự kiến phải lớn hơn hoặc bằng ngày bắt đầu.' };
   }
 
+  const commitmentCheck = validatePlannedEndBeforeExpectedDate(
+    planned_end.trim(),
+    expected_date || expectedDate
+  );
+  if (!commitmentCheck.isValid) {
+    return { isValid: false, error: commitmentCheck.error };
+  }
+
   const rawAssigned = assigned_to !== undefined && assigned_to !== null && String(assigned_to).trim() !== ''
     ? assigned_to
     : assignedTo;
@@ -55,24 +106,41 @@ function validateCreateProductionOrderInput(data = {}) {
 }
 
 /**
- * Validate dữ liệu khi gán trưởng nhóm
+ * Validate trạng thái cập nhật thực hiện lệnh gia công bởi Chủ xưởng
  * @param {object} data
  * @returns {{ isValid: boolean, error?: string, value?: object }}
  */
-function validateAssignLeaderInput(data = {}) {
-  const { assigned_to } = data;
-
-  if (assigned_to === undefined || assigned_to === null || String(assigned_to).trim() === '') {
-    return { isValid: false, error: 'Vui lòng chọn trưởng nhóm sản xuất.' };
+function validateUpdateProductionOrderStatusInput(data = {}) {
+  const rawStatus = data.status;
+  if (!rawStatus || typeof rawStatus !== 'string' || !rawStatus.trim()) {
+    return { isValid: false, error: 'Vui lòng chọn trạng thái cần cập nhật.' };
   }
-  const userId = Number(assigned_to);
-  if (isNaN(userId) || !Number.isInteger(userId) || userId <= 0) {
-    return { isValid: false, error: 'ID trưởng nhóm không hợp lệ.' };
+
+  const normalized = rawStatus.trim().toUpperCase();
+  if (normalized === 'COMPLETED') {
+    return {
+      isValid: false,
+      error: 'Để hoàn thành lệnh gia công, vui lòng dùng chức năng Duyệt nghiệm thu.',
+    };
+  }
+  if (normalized === 'CANCELLED') {
+    return {
+      isValid: false,
+      error: 'Vui lòng dùng chức năng Hủy lệnh gia công.',
+    };
+  }
+
+  const allowedStatuses = ['IN_PROGRESS', 'SUBMITTED'];
+  if (!allowedStatuses.includes(normalized)) {
+    return {
+      isValid: false,
+      error: 'Trạng thái cập nhật không hợp lệ. Chỉ hỗ trợ Đang gia công (IN_PROGRESS) hoặc Chờ nghiệm thu (SUBMITTED).',
+    };
   }
 
   return {
     isValid: true,
-    value: { assigned_to: userId },
+    value: { status: normalized },
   };
 }
 
@@ -229,6 +297,7 @@ function toProductionOrderDTO(raw) {
     order_type: plain.customerOrder?.order_type || null,
     customer_name: plain.customerOrder?.contact_name || null,
     order_status: linkedOrderStatus,
+    expected_date: plain.customerOrder?.expected_date || null,
     // Status & dates
     status: effectiveStatus,
     raw_status: plain.status || effectiveStatus,
@@ -253,7 +322,9 @@ function toProductionOrderDTO(raw) {
 
 module.exports = {
   validateCreateProductionOrderInput,
-  validateAssignLeaderInput,
+  validatePlannedEndBeforeExpectedDate,
+  validateUpdateProductionOrderStatusInput,
+  normalizeDateOnly,
   toProductionOrderDTO,
   formatDimensions,
   normalizeProductionStatusFilter,

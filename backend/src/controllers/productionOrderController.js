@@ -10,7 +10,7 @@ const {
   findProductionOrderById,
   getAllProductionOrders,
   createProductionOrder,
-  assignLeaderToOrder,
+  updateProductionOrderStatus,
   cancelProductionOrder,
   getEligibleCustomerOrders,
 } = require('../models/ProductionOrderModel');
@@ -19,7 +19,7 @@ const { getStaffLeaders } = require('../models/userAccount.model');
 
 const {
   validateCreateProductionOrderInput,
-  validateAssignLeaderInput,
+  validateUpdateProductionOrderStatusInput,
   toProductionOrderDTO,
 } = require('../utils/productionOrderValidator');
 
@@ -156,7 +156,8 @@ async function getStaffLeadersList(req, res, next) {
 
 /**
  * POST /api/production-orders
- * Tạo mới lệnh gia công từ đơn hàng khách hàng CONFIRMED + CUSTOM
+ * Tạo mới lệnh gia công từ đơn hàng khách hàng CONFIRMED/IN_PRODUCTION
+ * Hệ thống mặc định giao công việc cho người thợ duy nhất tại xưởng
  */
 async function createProductionOrderHandler(req, res, next) {
   try {
@@ -168,11 +169,26 @@ async function createProductionOrderHandler(req, res, next) {
     const { order_id, planned_start, planned_end, assigned_to } = validation.value;
     const userEmail = req.user ? req.user.email : 'system';
 
+    let targetAssignedTo = assigned_to || req.body.assigned_to || req.body.assignedTo || null;
+    if (!targetAssignedTo) {
+      const leaders = await getStaffLeaders();
+      const soleWorker = Array.isArray(leaders) && leaders.length > 0 ? leaders[0] : null;
+      targetAssignedTo = soleWorker ? (soleWorker.user_account_id || soleWorker.userAccountId || null) : null;
+    }
+
+    if (!targetAssignedTo) {
+      return sendError(
+        next,
+        res,
+        new ApiError(400, 'Chưa có tài khoản thợ xưởng đang hoạt động để mặc định giao việc.')
+      );
+    }
+
     const po = await createProductionOrder({
       orderId: order_id,
       plannedStart: planned_start,
       plannedEnd: planned_end,
-      assignedTo: assigned_to || req.body.assigned_to || req.body.assignedTo || null,
+      assignedTo: targetAssignedTo,
       createBy: userEmail,
     });
 
@@ -181,7 +197,7 @@ async function createProductionOrderHandler(req, res, next) {
     return res.status(201).json(
       buildSuccessResponse({
         status: 201,
-        message: 'Tạo lệnh gia công thành công.',
+        message: 'Tạo lệnh gia công và giao việc cho thợ thành công.',
         data: toProductionOrderDTO(poDetail),
         req,
       })
@@ -194,6 +210,9 @@ async function createProductionOrderHandler(req, res, next) {
       'phải ở trạng thái',
       'Chỉ đơn hàng',
       'đã có lệnh gia công',
+      'Chưa có tài khoản thợ xưởng',
+      'Ngày hoàn thành dự kiến',
+      'đã cam kết',
     ];
     const isClientError = clientErrors.some((msg) => error.message && error.message.includes(msg));
     if (isClientError) {
@@ -208,10 +227,10 @@ async function createProductionOrderHandler(req, res, next) {
 }
 
 /**
- * PATCH /api/production-orders/:id/assign-leader
- * Gán trưởng nhóm sản xuất cho lệnh gia công
+ * PATCH /api/production-orders/:id/status
+ * Chủ xưởng cập nhật trạng thái thực hiện lệnh gia công (IN_PROGRESS / SUBMITTED)
  */
-async function assignLeader(req, res, next) {
+async function updateProductionOrderStatusHandler(req, res, next) {
   const { id } = req.params;
   const productionId = Number(id);
 
@@ -220,36 +239,39 @@ async function assignLeader(req, res, next) {
   }
 
   try {
-    // Kiểm tra lệnh gia công tồn tại
     const existing = await findProductionOrderById(productionId);
     if (!existing) {
       return sendError(next, res, new ApiError(404, 'Không tìm thấy lệnh gia công.'));
     }
 
-    const validation = validateAssignLeaderInput(req.body);
+    const validation = validateUpdateProductionOrderStatusInput(req.body);
     if (!validation.isValid) {
       return sendError(next, res, new ApiError(400, validation.error));
     }
 
-    const { assigned_to } = validation.value;
+    const { status } = validation.value;
     const userEmail = req.user ? req.user.email : 'system';
 
-    const updated = await assignLeaderToOrder(productionId, assigned_to, userEmail);
+    const updated = await updateProductionOrderStatus(productionId, status, userEmail);
 
     return res.status(200).json(
       buildSuccessResponse({
         status: 200,
-        message: 'Gán trưởng nhóm thành công.',
+        message: 'Cập nhật trạng thái lệnh gia công thành công.',
         data: toProductionOrderDTO(updated),
         req,
       })
     );
   } catch (error) {
-    console.error('[productionOrderController.assignLeader]', error);
+    console.error('[productionOrderController.updateProductionOrderStatusHandler]', error);
+    const clientErrors = ['đã hủy', 'đã hoàn thành', 'đã bị hủy', 'đã hoàn tất'];
+    if (clientErrors.some((msg) => error.message && error.message.includes(msg))) {
+      return sendError(next, res, new ApiError(400, error.message));
+    }
     return sendError(
       next,
       res,
-      getErrorForNext(error, error.message || 'Lỗi khi gán trưởng nhóm')
+      getErrorForNext(error, error.message || 'Lỗi khi cập nhật trạng thái lệnh gia công')
     );
   }
 }
@@ -612,7 +634,7 @@ module.exports = {
   getEligibleOrders,
   getStaffLeadersList,
   createProductionOrderHandler,
-  assignLeader,
+  updateProductionOrderStatusHandler,
   cancelProductionOrderHandler,
   uploadDesignImages,
   getProductionOrderDetail,
