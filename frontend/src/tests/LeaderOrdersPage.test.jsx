@@ -27,7 +27,6 @@ describe('LeaderOrdersPage Component', () => {
       status: 'CONFIRMED',
       statusLabel: 'Chờ tiếp nhận',
       expectedDate: '2026-12-01',
-      isProductionCompleted: false,
       rejectReason: null,
       items: [
         {
@@ -56,7 +55,6 @@ describe('LeaderOrdersPage Component', () => {
       status: 'IN_PRODUCTION',
       statusLabel: 'Đang gia công',
       expectedDate: '2026-12-10',
-      isProductionCompleted: true,
       rejectReason: null,
       items: [],
     },
@@ -72,7 +70,6 @@ describe('LeaderOrdersPage Component', () => {
       status: 'IN_PRODUCTION',
       statusLabel: 'Đang gia công',
       expectedDate: '2026-12-15',
-      isProductionCompleted: false,
       rejectReason: 'Mối ghép chân bàn bị hở, sơn chưa đều góc khuất',
       items: [],
     },
@@ -102,11 +99,6 @@ describe('LeaderOrdersPage Component', () => {
       status: 200,
       message: 'Tiếp nhận đơn hàng vào sản xuất thành công',
       data: { ...mockOrders[0], status: 'IN_PRODUCTION' },
-    });
-    leaderStaffService.leaderUpdateProgress.mockResolvedValue({
-      status: 200,
-      message: 'Cập nhật tiến độ sản xuất thành công',
-      data: { ...mockOrders[1], isProductionCompleted: true },
     });
     leaderStaffService.leaderSubmitInspection.mockResolvedValue({
       status: 200,
@@ -142,14 +134,7 @@ describe('LeaderOrdersPage Component', () => {
       expect(screen.getByText(/nghiệm thu CHƯA ĐẠT — cần khắc phục và gửi lại/i)).toBeInTheDocument();
       expect(screen.getByText('Làm lại (Nghiệm thu chưa đạt)')).toBeInTheDocument();
     });
-  });
-
-  it('hiển thị tiến độ nội bộ (Đã hoàn thành / Đang làm)', async () => {
-    render(<LeaderOrdersPage />);
-    await waitFor(() => {
-      expect(screen.getByText('Đã hoàn thành')).toBeInTheDocument();
-      expect(screen.getByText('Đang làm')).toBeInTheDocument();
-    });
+    expect(screen.queryByRole('button', { name: /tiến độ/i })).not.toBeInTheDocument();
   });
 
   // ─── 3. Tiếp nhận sản xuất ───────────────────────────────────────
@@ -193,36 +178,7 @@ describe('LeaderOrdersPage Component', () => {
     });
   });
 
-  // ─── 5. Cập nhật tiến độ sản xuất ────────────────────────────────
-  it('mở modal cập nhật tiến độ và cho phép toggle Hoàn thành / Chưa hoàn thành', async () => {
-    const user = userEvent.setup();
-    render(<LeaderOrdersPage />);
-
-    await waitFor(() => {
-      const progressBtns = screen.getAllByText('Tiến độ');
-      expect(progressBtns.length).toBeGreaterThan(0);
-    });
-
-    // Bấm nút Tiến độ của đơn hàng thứ 2
-    const progressBtn = screen.getAllByText('Tiến độ')[0];
-    await user.click(progressBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/cập nhật tiến độ gia công/i)).toBeInTheDocument();
-      expect(screen.getByText('Chưa hoàn thành')).toBeInTheDocument();
-      expect(screen.getByText('Đã hoàn thành')).toBeInTheDocument();
-    });
-
-    // Bấm nút lưu tiến độ
-    const saveBtn = screen.getByRole('button', { name: /Xác nhận hoàn thành|Lưu tiến độ/i });
-    await user.click(saveBtn);
-
-    expect(leaderStaffService.leaderUpdateProgress).toHaveBeenCalledWith(2, expect.objectContaining({
-      isCompleted: true,
-    }));
-  });
-
-  // ─── 6. Gửi nghiệm thu lên Chủ xưởng ─────────────────────────────
+  // ─── 5. Gửi nghiệm thu lên Chủ xưởng ─────────────────────────────
   it('mở modal nghiệm thu và gửi yêu cầu nghiệm thu lên Chủ xưởng', async () => {
     const user = userEvent.setup();
     render(<LeaderOrdersPage />);

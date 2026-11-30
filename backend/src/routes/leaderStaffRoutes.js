@@ -8,7 +8,6 @@ const {
   getLeaderOrders,
   getLeaderOrderDetail,
   leaderAccept,
-  leaderProgress,
   leaderSubmit,
   uploadInspectionImage,
 } = require('../controllers/leaderStaffController');
@@ -32,13 +31,10 @@ router.get('/orders/:id', getLeaderOrderDetail);
 // 3. Tiếp nhận đơn hàng sản xuất
 router.post('/orders/:id/accept', leaderAccept);
 
-// 4. Cập nhật tiến độ sản xuất (đánh dấu hoàn thành / chưa hoàn thành)
-router.post('/orders/:id/progress', leaderProgress);
-
-// 5 & 6. Gửi yêu cầu nghiệm thu lên Chủ xưởng (hoặc nộp lại sau khi khắc phục)
+// 4 & 5. Gửi yêu cầu nghiệm thu lên Chủ xưởng (hoặc nộp lại sau khi khắc phục)
 router.post('/orders/:id/submit-inspection', leaderSubmit);
 
-// 7. Upload hình ảnh thành phẩm nghiệm thu
+// 6. Upload hình ảnh thành phẩm nghiệm thu
 router.post(
   '/upload-inspection-image',
   (req, res, next) => {
