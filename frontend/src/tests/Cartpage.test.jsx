@@ -48,7 +48,7 @@ describe('CartPage', () => {
     render(<CartPage />);
 
     await user.click(screen.getByRole('checkbox', { name: 'Chọn Sofa' }));
-    await user.click(screen.getByRole('button', { name: 'Gửi yêu cầu tư vấn' }));
+    await user.click(screen.getByRole('button', { name: 'Gửi yêu cầu cho cửa hàng' }));
 
     const addressInput = screen.getByRole('textbox', { name: 'Địa chỉ giao hàng (Bắt buộc)' });
     const form = addressInput.closest('form');

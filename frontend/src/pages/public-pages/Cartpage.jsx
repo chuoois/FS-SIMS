@@ -535,7 +535,7 @@ export const CartPage = () => {
                   onClick={() => setIsRequestFormOpen(true)}
                   className={`mt-5 w-full ${primaryBtn}`}
                 >
-                  Gửi yêu cầu tư vấn
+                  Gửi yêu cầu cho cửa hàng
                 </button>
               ) : (
                 <form className="mt-5 grid gap-4" onSubmit={handleRequestSubmit}>
