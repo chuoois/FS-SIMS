@@ -183,7 +183,7 @@ const CartItem = ({ item, busy, selected, selectable, onSelect, onQty, onRemove 
 
         {item.quantity > maxQuantity && (
           <p className="mt-2 text-xs text-red-600">
-            Kho chỉ còn {maxQuantity} sản phẩm. Vui lòng cập nhật số lượng.
+            Sản phẩm tạm hết hàng.
           </p>
         )}
 
