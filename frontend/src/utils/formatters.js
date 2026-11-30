@@ -129,6 +129,40 @@ export function formatPhoneNumber(phone) {
   return phone;
 }
 
+/**
+ * Làm sạch chuỗi ghi chú đơn hàng trước khi hiển thị lên UI:
+ * - Loại bỏ các tag/URL ảnh nghiệm thu ([Ảnh nghiệm thu]: ..., [INSPECTION_IMAGES]: ...)
+ * - Loại bỏ cờ trạng thái nội bộ ([PRODUCTION_DONE ...], [PRODUCTION_PENDING ...])
+ * - Khi hideInternalTags = true, ẩn toàn bộ tag nhật ký nội bộ của xưởng để chỉ giữ ghi chú thực tế (nếu có)
+ *
+ * @param {string} rawNote
+ * @param {{ hideInternalTags?: boolean }} [options]
+ * @returns {string}
+ */
+export function formatOrderDisplayNote(rawNote, { hideInternalTags = false } = {}) {
+  if (!rawNote || typeof rawNote !== 'string') return '';
+
+  const withoutImageUrls = rawNote
+    .replace(/\[(?:Ảnh nghiệm thu|INSPECTION_IMAGES)\]:[^\n\r[]*/gi, '')
+    .replace(/\[(?:PRODUCTION_DONE|PRODUCTION_PENDING)[^\]]*\]:[^\n\r[]*/gi, '')
+    .replace(/https?:\/\/res\.cloudinary\.com\/[^\s,\]]+(?:,\s*https?:\/\/res\.cloudinary\.com\/[^\s,\]]+)*/gi, '')
+    .replace(
+      /\s+(?=\[(?:Gửi nghiệm thu|Nghiệm thu KHÔNG ĐẠT|Phân công SX|Giao hàng)[^\]]*\]:)/gi,
+      '\n'
+    );
+
+  const lines = withoutImageUrls
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[,;\s]+|[,;\s]+$/g, '').replace(/\s{2,}/g, ' ').trim())
+    .filter(Boolean)
+    .filter((line) => {
+      if (!hideInternalTags) return true;
+      return !/^\[(?:Gửi nghiệm thu|Nghiệm thu KHÔNG ĐẠT|Phân công SX|Giao hàng)[^\]]*\]:/i.test(line);
+    });
+
+  return lines.join('\n').trim();
+}
+
 // ─── Alias để tương thích linh hoạt với các code import khác nhau ─────
 export const formatCurrency = formatVND;
 export const formatVnd = formatVND;
@@ -144,6 +178,7 @@ export default {
   formatDateTimeVN,
   formatNumber,
   formatPhoneNumber,
+  formatOrderDisplayNote,
   formatCurrency,
   formatVnd,
   formatDate,

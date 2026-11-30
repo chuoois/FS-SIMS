@@ -9,8 +9,8 @@
 import api from './api';
 
 /**
- * Lấy danh sách lệnh gia công (tìm kiếm, lọc trạng thái, phân trang)
- * @param {{ search?: string, status?: string, page?: number, limit?: number }} params
+ * Lấy danh sách lệnh gia công (tìm kiếm, lọc trạng thái, lọc loại gia công, phân trang)
+ * @param {{ search?: string, status?: string, production_type?: string, page?: number, limit?: number }} params
  * @returns {Promise<{ status: number, message: string, data: Array, meta: object }>}
  */
 export async function getProductionOrders(params = {}) {

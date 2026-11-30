@@ -32,6 +32,7 @@ import {
   Maximize2,
   FileUp,
   ExternalLink,
+  DollarSign,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -51,6 +52,7 @@ import {
   formatVND,
   formatDate,
   formatTime,
+  formatDateTimeVN,
 } from '../../utils/formatters';
 
 const ORDER_TYPE_OPTIONS = [
@@ -69,6 +71,18 @@ const SEARCH_BY_OPTIONS = [
 const EDITABLE_CUSTOM_STATUSES = ['PENDING', 'DESIGNING', 'REQUEST_CHANGE'];
 const canEditCustomRequest = (request) =>
   request?.orderType === 'CUSTOM' && EDITABLE_CUSTOM_STATUSES.includes(request?.status);
+
+const FINALIZED_QUOTE_STATUSES = ['CONFIRMED', 'DRAFT', 'CONTRACT_CREATED', 'CONVERTED'];
+const isRequestQuoteFinalized = (request) =>
+  Boolean(request?.quotedAt) || FINALIZED_QUOTE_STATUSES.includes(request?.status);
+
+const canConvertRequestToContract = (request) => {
+  if (!request) return false;
+  if (request.orderType === 'CUSTOM') {
+    return request.status === 'CONFIRMED';
+  }
+  return request.status === 'PENDING' || request.status === 'CONFIRMED';
+};
 
 // ─── Modal 1: Chi tiết Yêu cầu Đặt đóng ───────────────────
 function RequestDetailModal({ requestId, onClose, onEdit }) {
@@ -238,6 +252,51 @@ function RequestDetailModal({ requestId, onClose, onEdit }) {
                 )}
               </div>
 
+              {/* Thông tin chốt giá cuối cùng từ Chủ xưởng (đối với CUSTOM) */}
+              {detail.orderType === 'CUSTOM' && (
+                isRequestQuoteFinalized(detail) ? (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                        <DollarSign className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                        Chủ xưởng đã chốt giá cuối cùng
+                      </span>
+                      {detail.quotedAt && (
+                        <span className="text-[11px] font-mono text-emerald-800">
+                          Chốt lúc: {formatDateTimeVN(detail.quotedAt)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-emerald-200/70 pt-2">
+                      <span className="text-xs font-medium text-emerald-900">Tổng giá chốt áp dụng cho hợp đồng:</span>
+                      <span className="font-mono text-sm font-bold text-emerald-900">
+                        {formatVND(
+                          Number(detail.quotedPrice) > 0
+                            ? detail.quotedPrice
+                            : (detail.items || []).reduce(
+                                (sum, it) => sum + (Number(it.unitPrice ?? it.unit_price) || 0) * (Number(it.quantity) || 1),
+                                0
+                              )
+                        )}
+                      </span>
+                    </div>
+                    {detail.staffNote && (
+                      <div className="rounded-md border border-emerald-200 bg-white px-3 py-2 text-xs text-stone-700">
+                        <span className="font-semibold text-stone-800">Ghi chú chốt giá từ Chủ xưởng: </span>
+                        <span>{detail.staffNote}</span>
+                      </div>
+                    )}
+                  </div>
+                ) : detail.status === 'DESIGNED' ? (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 flex items-start gap-2">
+                    <Clock className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      Chủ xưởng đã tải bản vẽ thiết kế lên và đang làm việc với khách để chốt giá cuối cùng. Nút <strong>Tạo HĐ</strong> sẽ mở sau khi Chủ xưởng chốt giá.
+                    </span>
+                  </div>
+                ) : null
+              )}
+
               {/* Danh sách sản phẩm & Hồ sơ thiết kế từng món */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between flex-wrap gap-2">
@@ -294,7 +353,14 @@ function RequestDetailModal({ requestId, onClose, onEdit }) {
                                 <span>•</span>
                                 <span>Số lượng: <strong className="font-mono text-stone-800">{qty}</strong></span>
                                 <span>•</span>
-                                <span>Đơn giá: <strong className="font-mono text-stone-800">{unitPrice ? formatVND(unitPrice) : 'Chờ báo giá'}</strong></span>
+                                <span>
+                                  {detail.orderType === 'READY' || isRequestQuoteFinalized(detail)
+                                    ? 'Đơn giá chốt:'
+                                    : 'Đơn giá tạm tính:'}{' '}
+                                  <strong className="font-mono text-stone-800">
+                                    {unitPrice > 0 ? formatVND(unitPrice) : 'Chờ báo giá'}
+                                  </strong>
+                                </span>
                               </div>
                             </div>
                           </div>
@@ -843,6 +909,7 @@ export function RequestsPage() {
   const [convertRequest, setConvertRequest] = useState(null);
 
   const debounceRef = useRef(null);
+  const prevSearchRef = useRef(search);
 
   const fetchRequests = useCallback(async () => {
     try {
@@ -880,12 +947,16 @@ export function RequestsPage() {
   }, [page, limit, statusFilter, orderTypeFilter, search, searchBy]);
 
   useEffect(() => {
+    if (prevSearchRef.current === search) {
+      return undefined;
+    }
+    prevSearchRef.current = search;
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       fetchRequests();
     }, 300);
     return () => clearTimeout(debounceRef.current);
-  }, [search]);
+  }, [search, fetchRequests]);
 
   useEffect(() => {
     setPage(1);
@@ -914,8 +985,9 @@ export function RequestsPage() {
     const designing = requests.filter((r) =>
       ['DESIGNING'].includes(r.status)
     ).length;
-    const designed = requests.filter((r) =>
-      ['DESIGNED', 'CONFIRMED', 'APPROVED', 'DESIGN_FINALIZED'].includes(r.status)
+    const designed = requests.filter((r) => r.status === 'DESIGNED').length;
+    const confirmed = requests.filter((r) =>
+      ['CONFIRMED', 'APPROVED', 'DESIGN_FINALIZED'].includes(r.status)
     ).length;
     const draft = requests.filter((r) =>
       ['DRAFT', 'CONTRACT_CREATED'].includes(r.status)
@@ -926,7 +998,7 @@ export function RequestsPage() {
     ).length;
     const change = requests.filter((r) => r.status === 'REQUEST_CHANGE').length;
 
-    return { total, pending, designing, designed, draft, converted, rejected, change };
+    return { total, pending, designing, designed, confirmed, draft, converted, rejected, change };
   }, [requests, totalItems]);
 
   const activeFilterCount = useMemo(() => {
@@ -1026,6 +1098,7 @@ export function RequestsPage() {
             { key: 'PENDING', label: 'Chờ xử lý', count: stats?.pending ?? 0 },
             { key: 'DESIGNING', label: 'Chờ thiết kế', count: stats?.designing ?? 0 },
             { key: 'DESIGNED', label: 'Đã có bản vẽ', count: stats?.designed ?? 0 },
+            { key: 'CONFIRMED', label: 'Đã chốt giá', count: stats?.confirmed ?? 0 },
             { key: 'DRAFT', label: 'Chờ ký hợp đồng', count: stats?.draft ?? 0 },
             { key: 'CONVERTED', label: 'Đã chuyển đơn hàng', count: stats?.converted ?? 0 },
             { key: 'REJECTED', label: 'Đã từ chối', count: stats?.rejected ?? 0 },
@@ -1162,7 +1235,8 @@ export function RequestsPage() {
                 <th scope="col" className="py-3 pl-4 pr-3 sm:pl-6">Mã yêu cầu</th>
                 <th scope="col" className="px-3 py-3">Khách hàng & Liên hệ</th>
                 <th scope="col" className="px-3 py-3">Loại yêu cầu</th>
-                <th scope="col" className="px-3 py-3 text-center">Sản phẩm & Bản vẽ</th>
+                <th scope="col" className="px-3 py-3 text-center">Sản phẩm &amp; Bản vẽ</th>
+                <th scope="col" className="px-3 py-3 text-right">Giá chốt</th>
                 <th scope="col" className="px-3 py-3 text-center">Thời gian tạo</th>
                 <th scope="col" className="px-3 py-3 text-center">Trạng thái</th>
                 <th scope="col" className="px-3 py-3 text-center pr-4 sm:pr-6">Thao tác</th>
@@ -1171,14 +1245,14 @@ export function RequestsPage() {
             <tbody className="divide-y divide-stone-100 bg-white">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-16 text-center text-stone-500">
+                  <td colSpan={8} className="py-16 text-center text-stone-500">
                     <RotateCw className="mx-auto mb-2 h-6 w-6 animate-spin text-stone-400" />
                     <p className="text-xs">Đang tải danh sách yêu cầu...</p>
                   </td>
                 </tr>
               ) : requests.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-16 text-center text-stone-500">
+                  <td colSpan={8} className="py-16 text-center text-stone-500">
                     <ClipboardList className="mx-auto mb-2 h-10 w-10 text-stone-300" />
                     <p className="mt-2 text-sm font-semibold text-stone-800">
                       Không tìm thấy yêu cầu nào
@@ -1261,6 +1335,35 @@ export function RequestsPage() {
                         </div>
                       </td>
 
+                      {/* Giá chốt */}
+                      <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                        {(() => {
+                          const itemsSum = (r.items || []).reduce(
+                            (sum, it) =>
+                              sum +
+                              (Number(it.unitPrice ?? it.unit_price) || 0) *
+                                (Number(it.quantity) || 1),
+                            0
+                          );
+                          const displayAmount =
+                            Number(r.quotedPrice) > 0 ? Number(r.quotedPrice) : itemsSum;
+                          const showFinal =
+                            r.orderType !== 'CUSTOM' || isRequestQuoteFinalized(r);
+
+                          if (showFinal && displayAmount > 0) {
+                            return (
+                              <span className="font-mono font-semibold text-emerald-800">
+                                {formatVND(displayAmount)}
+                              </span>
+                            );
+                          }
+                          if (r.orderType === 'CUSTOM') {
+                            return <span className="text-stone-400">Chưa chốt</span>;
+                          }
+                          return <span className="text-stone-400">—</span>;
+                        })()}
+                      </td>
+
                       {/* Thời gian tạo */}
                       <td className="px-3 py-3.5 text-center">
                         <div className="font-medium text-stone-800">{formatDate(r.createdAt)}</div>
@@ -1304,8 +1407,8 @@ export function RequestsPage() {
                             </button>
                           )}
 
-                          {/* Nút Tạo hợp đồng */}
-                          {(r.status === 'PENDING' || r.status === 'DESIGNED') && (
+                          {/* Nút Tạo hợp đồng (CUSTOM phải qua bước Chủ xưởng chốt giá CONFIRMED) */}
+                          {canConvertRequestToContract(r) && (
                             <button
                               type="button"
                               onClick={() => setConvertRequest(r)}
@@ -1313,6 +1416,16 @@ export function RequestsPage() {
                             >
                               <span>Tạo HĐ</span>
                             </button>
+                          )}
+
+                          {/* Nhãn chờ Chủ xưởng chốt giá khi đơn thiết kế mới chỉ có bản vẽ */}
+                          {r.orderType === 'CUSTOM' && r.status === 'DESIGNED' && (
+                            <span
+                              title="Chờ Chủ xưởng chốt giá cuối cùng trước khi lập hợp đồng"
+                              className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800"
+                            >
+                              Chờ chốt giá
+                            </span>
                           )}
 
                           {/* Nút Xem hợp đồng nếu đã chuyển hoặc đang chờ ký */}

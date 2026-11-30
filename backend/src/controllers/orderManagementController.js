@@ -8,7 +8,6 @@
 const {
   getOrdersWithPagination,
   findOrderById,
-  cancelOrder: cancelOrderModel,
   updateOrderStatus: updateOrderStatusModel,
   assignLeaderToCustomerOrder,
   ownerInspectOrder,
@@ -49,6 +48,7 @@ async function getOrders(req, res) {
       sort,
       page: Math.max(1, parseInt(page, 10) || 1),
       limit: Math.min(100, Math.max(1, parseInt(limit, 10) || 10)),
+      excludeCancelled: true,
     });
 
     return res.status(200).json({
@@ -102,48 +102,9 @@ async function getOrderDetail(req, res) {
 }
 
 /**
- * 3. POST /api/order-management/:id/cancel
- * Hủy đơn hàng (Owner / Sales)
- * Điều kiện: Đơn chưa COMPLETED và chưa CANCELLED
- */
-async function cancelOrder(req, res) {
-  try {
-    const { id } = req.params;
-    const orderId = parseInt(id, 10);
-
-    if (!orderId || isNaN(orderId) || orderId <= 0) {
-      return res.status(400).json({ message: 'Mã đơn hàng không hợp lệ.' });
-    }
-
-    const order = await cancelOrderModel(orderId, {
-      cancelledBy: req.user?.email || 'OWNER',
-    });
-
-
-    return res.status(200).json({
-      message: 'Hủy đơn hàng thành công.',
-      order: toOrderManagementDTO(order),
-    });
-  } catch (error) {
-    console.error('[orderManagementController.cancelOrder]', error);
-    const isNotFound = error.message && error.message.includes('Không tìm thấy');
-    const isClientError = error.message && (
-      error.message.includes('đã hoàn thành') ||
-      error.message.includes('đã được hủy')
-    );
-    const statusCode = isNotFound ? 404 : isClientError ? 400 : 500;
-
-    return res.status(statusCode).json({
-      message: error.message || 'Lỗi máy chủ khi hủy đơn hàng',
-      error: error.message,
-    });
-  }
-}
-
-/**
- * 4. PATCH /api/order-management/:id/status
+ * 3. PATCH /api/order-management/:id/status
  * Cập nhật trạng thái đơn hàng (Owner)
- * Body: { status: 'CONFIRMED' | 'IN_PRODUCTION' | 'COMPLETED' | 'CANCELLED' }
+ * Body: { status: 'CONFIRMED' | 'IN_PRODUCTION' | 'COMPLETED' }
  */
 async function updateOrderStatus(req, res) {
   try {
@@ -173,6 +134,7 @@ async function updateOrderStatus(req, res) {
     const isNotFound = error.message && error.message.includes('Không tìm thấy');
     const isClientError = error.message && (
       error.message.includes('không hợp lệ') ||
+      error.message.includes('không thể hủy') ||
       error.message.includes('đã bị hủy') ||
       error.message.includes('đã hoàn thành') ||
       error.message.includes('đã ở trạng thái') ||
@@ -454,7 +416,6 @@ async function inspectOrder(req, res) {
 module.exports = {
   getOrders,
   getOrderDetail,
-  cancelOrder,
   updateOrderStatus,
   getOwnerRequests,
   getOwnerRequestDetail,

@@ -274,7 +274,26 @@ export async function deleteRequestDesignImage(requestId, imageId) {
 }
 
 /**
- * 20c. Chủ xưởng hủy yêu cầu khách hàng (chuyển sang CANCELLED)
+ * 20c. Chủ xưởng chốt giá cuối cùng sau khi làm việc với khách hàng
+ */
+export async function finalizeRequestQuote(requestId, payload) {
+  const response = await api.patch(`/sale-orders/requests/${requestId}/quote`, payload);
+  return response.data;
+}
+
+/**
+ * 20d. Chủ xưởng gửi 1 lần toàn bộ bản thiết kế + quy cách + giá chốt sang Sales
+ */
+export async function submitRequestDesignAndQuote(requestId, formData) {
+  const response = await api.patch(
+    `/sale-orders/requests/${requestId}/submit-design-quote`,
+    formData
+  );
+  return response.data;
+}
+
+/**
+ * 20d. Chủ xưởng hủy yêu cầu khách hàng (chuyển sang CANCELLED)
  */
 export async function cancelRequest(requestId, payload = {}) {
   const response = await api.post(`/sale-orders/requests/${requestId}/cancel`, payload);

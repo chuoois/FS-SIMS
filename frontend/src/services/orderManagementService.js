@@ -25,15 +25,6 @@ export async function getOrderDetail(id) {
 }
 
 /**
- * Hủy đơn hàng
- * @param {number|string} id
- */
-export async function cancelOrder(id) {
-  const response = await api.post(`/order-management/${id}/cancel`);
-  return response.data;
-}
-
-/**
  * Cập nhật trạng thái đơn hàng (Owner)
  * @param {number|string} id
  * @param {{ status: string }} data
