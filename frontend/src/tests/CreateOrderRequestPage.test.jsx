@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CreateOrderRequestPage } from '../pages/sale-pages/CreateOrderRequestPage';
 import * as saleOrderService from '../services/saleOrderService';
@@ -71,9 +71,71 @@ describe('CreateOrderRequestPage Component', () => {
     render(<CreateOrderRequestPage />);
     const user = userEvent.setup();
 
+    expect(screen.getByLabelText(/Tên đơn hàng \/ Tên dự án nội thất/i)).toBeRequired();
+    expect(screen.getByLabelText(/Họ và tên khách hàng/i)).toBeRequired();
+    expect(screen.getByLabelText(/Số điện thoại liên hệ/i)).toBeRequired();
+    expect(screen.getByLabelText(/Địa chỉ Email/i)).toBeRequired();
+    expect(screen.getByLabelText(/Địa chỉ giao hàng & lắp đặt/i)).toBeRequired();
+    expect(screen.getByLabelText(/Ngày hẹn hoàn thiện/i)).toBeRequired();
+    expect(screen.getByLabelText(/Chiều dài \(cm\)/i)).toBeRequired();
+    expect(screen.getByLabelText(/Chiều rộng \/ sâu \(cm\)/i)).toBeRequired();
+    expect(screen.getByLabelText(/Chiều cao \(cm\)/i)).toBeRequired();
+    expect(screen.getByLabelText(/Đơn giá tạm tính/i)).toBeRequired();
+    expect(screen.getByLabelText(/Mô tả chi tiết & yêu cầu phụ kiện xưởng/i)).toBeRequired();
+
     const submitBtn = screen.getByRole('button', { name: /Kiểm tra & Gửi yêu cầu thiết kế/i });
     await user.click(submitBtn);
 
+    expect(screen.queryByText('Kiểm tra hồ sơ yêu cầu đặt đóng nội thất')).not.toBeInTheDocument();
+  });
+
+  it('shows validation error when deliveryAddress is whitespace only', async () => {
+    render(<CreateOrderRequestPage />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'Tủ áo' })).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Tên đơn hàng \/ Tên dự án nội thất/i), {
+      target: { value: 'Đơn đặt đóng tủ áo' },
+    });
+    fireEvent.change(screen.getByLabelText(/Họ và tên khách hàng/i), {
+      target: { value: 'Nguyễn Văn An' },
+    });
+    fireEvent.change(screen.getByLabelText(/Số điện thoại liên hệ/i), {
+      target: { value: '0912345678' },
+    });
+    fireEvent.change(screen.getByLabelText(/Địa chỉ Email/i), {
+      target: { value: 'an@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/Địa chỉ giao hàng & lắp đặt/i), {
+      target: { value: '   ' },
+    });
+
+    const futureDate = new Date();
+    futureDate.setDate(futureDate.getDate() + 14);
+    const futureStr = `${futureDate.getFullYear()}-${String(futureDate.getMonth() + 1).padStart(2, '0')}-${String(futureDate.getDate()).padStart(2, '0')}`;
+    fireEvent.change(screen.getByLabelText(/Ngày hẹn hoàn thiện/i), {
+      target: { value: futureStr },
+    });
+
+    fireEvent.change(screen.getByPlaceholderText('VD: Tủ quần áo 4 cánh lùa kịch trần'), {
+      target: { value: 'Tủ áo 4 cánh' },
+    });
+    await user.selectOptions(screen.getByLabelText(/Danh mục/i), '1');
+    await user.selectOptions(screen.getByLabelText(/Không gian phòng/i), '1');
+    fireEvent.change(screen.getByLabelText(/Chiều dài \(cm\)/i), { target: { value: '200' } });
+    fireEvent.change(screen.getByLabelText(/Chiều rộng \/ sâu \(cm\)/i), { target: { value: '60' } });
+    fireEvent.change(screen.getByLabelText(/Chiều cao \(cm\)/i), { target: { value: '240' } });
+    fireEvent.change(screen.getByLabelText(/Đơn giá tạm tính/i), { target: { value: '12000000' } });
+    fireEvent.change(screen.getByLabelText(/Mô tả chi tiết & yêu cầu phụ kiện xưởng/i), {
+      target: { value: 'Cánh lùa' },
+    });
+
+    await user.click(screen.getByRole('button', { name: /Kiểm tra & Gửi yêu cầu thiết kế/i }));
+
+    expect(toast.error).toHaveBeenCalledWith('Vui lòng nhập địa chỉ giao hàng & lắp đặt.');
     expect(screen.queryByText('Kiểm tra hồ sơ yêu cầu đặt đóng nội thất')).not.toBeInTheDocument();
   });
 

@@ -5,6 +5,7 @@
 // =========================================================
 
 const PHONE_REGEX = /^[0-9+\-\s()]{7,20}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Validate dữ liệu đầu vào khi sale tạo hợp đồng OFFLINE tại quầy
@@ -230,6 +231,9 @@ function validateCreateSalesRequestInput(data = {}, { isUpdate = false } = {}) {
     images = [],
   } = data;
 
+  if (!title || typeof title !== 'string' || !title.trim()) {
+    return { isValid: false, error: 'Tên đơn hàng là bắt buộc.' };
+  }
   if (!contactName || typeof contactName !== 'string' || !contactName.trim()) {
     return { isValid: false, error: 'Họ tên khách hàng là bắt buộc.' };
   }
@@ -238,6 +242,18 @@ function validateCreateSalesRequestInput(data = {}, { isUpdate = false } = {}) {
   }
   if (!PHONE_REGEX.test(contactPhone.trim())) {
     return { isValid: false, error: 'Số điện thoại khách hàng không hợp lệ.' };
+  }
+  if (!contactEmail || typeof contactEmail !== 'string' || !contactEmail.trim()) {
+    return { isValid: false, error: 'Địa chỉ email khách hàng là bắt buộc.' };
+  }
+  if (!EMAIL_REGEX.test(contactEmail.trim())) {
+    return { isValid: false, error: 'Địa chỉ email khách hàng không đúng định dạng.' };
+  }
+  if (!deliveryAddress || typeof deliveryAddress !== 'string' || !deliveryAddress.trim()) {
+    return { isValid: false, error: 'Địa chỉ giao hàng là bắt buộc.' };
+  }
+  if (!expectedDate || !String(expectedDate).trim()) {
+    return { isValid: false, error: 'Ngày hẹn hoàn thiện là bắt buộc.' };
   }
 
   if (!Array.isArray(items) || items.length === 0) {
@@ -250,28 +266,62 @@ function validateCreateSalesRequestInput(data = {}, { isUpdate = false } = {}) {
     if (!name || typeof name !== 'string' || !name.trim()) {
       return { isValid: false, error: `Sản phẩm thứ ${i + 1} phải có tên sản phẩm.` };
     }
+    const categoryId = Number(it.categoryId ?? it.category_id);
+    if (!categoryId || isNaN(categoryId) || categoryId <= 0) {
+      return { isValid: false, error: `Sản phẩm "${name}" phải chọn danh mục.` };
+    }
+    const roomId = Number(it.roomId ?? it.room_id);
+    if (!roomId || isNaN(roomId) || roomId <= 0) {
+      return { isValid: false, error: `Sản phẩm "${name}" phải chọn không gian phòng.` };
+    }
+    const materialId = Number(it.materialId ?? it.material_id);
+    if (!materialId || isNaN(materialId) || materialId <= 0) {
+      return { isValid: false, error: `Sản phẩm "${name}" phải chọn chất liệu gỗ.` };
+    }
+    const colorId = Number(it.colorId ?? it.color_id);
+    if (!colorId || isNaN(colorId) || colorId <= 0) {
+      return { isValid: false, error: `Sản phẩm "${name}" phải chọn màu sắc.` };
+    }
     const qty = Number(it.quantity);
     if (isNaN(qty) || qty <= 0) {
       return { isValid: false, error: `Số lượng của sản phẩm "${name}" phải lớn hơn 0.` };
     }
+    const lengthCm = Number(it.lengthCm ?? it.length_cm);
+    if (isNaN(lengthCm) || lengthCm <= 0) {
+      return { isValid: false, error: `Chiều dài (cm) của sản phẩm "${name}" phải lớn hơn 0.` };
+    }
+    const widthCm = Number(it.widthCm ?? it.width_cm);
+    if (isNaN(widthCm) || widthCm <= 0) {
+      return { isValid: false, error: `Chiều rộng (cm) của sản phẩm "${name}" phải lớn hơn 0.` };
+    }
+    const heightCm = Number(it.heightCm ?? it.height_cm);
+    if (isNaN(heightCm) || heightCm <= 0) {
+      return { isValid: false, error: `Chiều cao (cm) của sản phẩm "${name}" phải lớn hơn 0.` };
+    }
+    const unitPrice = Number(it.unitPrice ?? it.unit_price);
+    if (isNaN(unitPrice) || unitPrice <= 0) {
+      return { isValid: false, error: `Đơn giá tạm tính của sản phẩm "${name}" phải lớn hơn 0.` };
+    }
+    const technicalNotes = it.technicalNotes ?? it.technical_notes ?? it.description;
+    if (!technicalNotes || typeof technicalNotes !== 'string' || !technicalNotes.trim()) {
+      return { isValid: false, error: `Mô tả chi tiết & yêu cầu kỹ thuật của sản phẩm "${name}" là bắt buộc.` };
+    }
   }
 
-  // Ngày hẹn giao / mong muốn hoàn thiện (nếu nhập thì không ở quá khứ; khi tạo mới phải cách ít nhất 10 ngày)
-  if (expectedDate && String(expectedDate).trim()) {
-    const expDateObj = new Date(String(expectedDate).trim());
-    if (isNaN(expDateObj.getTime())) {
-      return { isValid: false, error: 'Ngày hẹn giao hàng không đúng định dạng.' };
-    }
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const targetExpDate = new Date(expDateObj.getFullYear(), expDateObj.getMonth(), expDateObj.getDate());
-    const diffDays = Math.round((targetExpDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    if (diffDays < 0) {
-      return { isValid: false, error: 'Ngày hẹn giao hàng không thể ở trong quá khứ.' };
-    }
-    if (!isUpdate && diffDays < 10) {
-      return { isValid: false, error: 'Ngày hẹn giao hàng phải cách thời điểm tạo yêu cầu ít nhất 10 ngày.' };
-    }
+  // Ngày hẹn giao / mong muốn hoàn thiện (không ở quá khứ; khi tạo mới phải cách ít nhất 10 ngày)
+  const expDateObj = new Date(String(expectedDate).trim());
+  if (isNaN(expDateObj.getTime())) {
+    return { isValid: false, error: 'Ngày hẹn giao hàng không đúng định dạng.' };
+  }
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetExpDate = new Date(expDateObj.getFullYear(), expDateObj.getMonth(), expDateObj.getDate());
+  const diffDays = Math.round((targetExpDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) {
+    return { isValid: false, error: 'Ngày hẹn giao hàng không thể ở trong quá khứ.' };
+  }
+  if (!isUpdate && diffDays < 10) {
+    return { isValid: false, error: 'Ngày hẹn giao hàng phải cách thời điểm tạo yêu cầu ít nhất 10 ngày.' };
   }
 
   return {
@@ -280,13 +330,13 @@ function validateCreateSalesRequestInput(data = {}, { isUpdate = false } = {}) {
       customerAccountId: customerAccountId ? Number(customerAccountId) : null,
       contactName: contactName.trim(),
       contactPhone: contactPhone.trim(),
-      contactEmail: contactEmail ? String(contactEmail).trim() : null,
-      deliveryAddress: deliveryAddress ? String(deliveryAddress).trim() : null,
-      title: title ? String(title).trim() : null,
+      contactEmail: contactEmail.trim(),
+      deliveryAddress: deliveryAddress.trim(),
+      title: title.trim(),
       description: description ? String(description).trim() : null,
       budgetMin: budgetMin !== undefined && budgetMin !== null ? Number(budgetMin) : null,
       budgetMax: budgetMax !== undefined && budgetMax !== null ? Number(budgetMax) : null,
-      expectedDate: expectedDate || null,
+      expectedDate: String(expectedDate).trim(),
       orderType: orderType || 'CUSTOM',
       items,
       images,
