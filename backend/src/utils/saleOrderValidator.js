@@ -294,6 +294,47 @@ function validateCreateSalesRequestInput(data = {}, { isUpdate = false } = {}) {
   };
 }
 
+function buildOrderSettlementUpdate(
+  order,
+  { settleRemaining = true, paymentNote } = {}
+) {
+  const totalAmount = Math.max(0, Number(order?.total_amount) || 0);
+  const currentPaid = Math.max(0, Number(order?.paid_amount) || 0);
+  const remainingAmount = Math.max(0, totalAmount - currentPaid);
+
+  if (remainingAmount > 0 && settleRemaining === false) {
+    return {
+      isValid: false,
+      error: `Đơn hàng còn thiếu ${remainingAmount.toLocaleString('vi-VN')} đ chưa tất toán. Vui lòng xác nhận thu đủ trước khi hoàn tất.`,
+    };
+  }
+
+  const cleanNote = typeof paymentNote === 'string' ? paymentNote.trim() : '';
+
+  let settlementNoteLine = null;
+  if (remainingAmount > 0) {
+    const dateStr = new Date().toLocaleDateString('vi-VN');
+    settlementNoteLine = `[Tất toán - ${dateStr}]: Thu nốt ${remainingAmount.toLocaleString('vi-VN')}đ${cleanNote ? ` - ${cleanNote}` : ''}`;
+  } else if (cleanNote) {
+    settlementNoteLine = `[Hoàn tất]: ${cleanNote}`;
+  }
+
+  const nextNote = settlementNoteLine
+    ? (order?.note ? `${order.note}\n${settlementNoteLine}` : settlementNoteLine).slice(-490)
+    : (order?.note || null);
+
+  return {
+    isValid: true,
+    value: {
+      totalAmount,
+      previousPaidAmount: currentPaid,
+      remainingAmount,
+      nextPaidAmount: remainingAmount > 0 ? totalAmount : currentPaid,
+      nextNote,
+    },
+  };
+}
+
 /**
  * Chuyển đổi dữ liệu Contract sang DTO
  */
@@ -601,6 +642,7 @@ module.exports = {
   validateCreateOrderFromContractInput,
   validateCancelRequestInput,
   validateCreateSalesRequestInput,
+  buildOrderSettlementUpdate,
   classifyRequestImage,
   findMatchingRequestItem,
   extractOrderDesignContext,
