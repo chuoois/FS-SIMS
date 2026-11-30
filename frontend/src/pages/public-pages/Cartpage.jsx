@@ -539,14 +539,18 @@ export const CartPage = () => {
                 </button>
               ) : (
                 <form className="mt-5 grid gap-4" onSubmit={handleRequestSubmit}>
-                  <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] text-stone-900">
-                    Thông tin để nhân viên liên hệ
-                  </h3>
-                  <p className="text-xs text-stone-600">
-                    <span className="text-[var(--color-danger)]">(*)</span> là bắt buộc
-                  </p>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] text-stone-900">
+                      Thông tin để nhân viên liên hệ
+                    </h3>
+                    <p className="text-xs text-stone-600">
+                      <span className="text-[var(--color-danger)]">(*)</span> là bắt buộc
+                    </p>
+                  </div>
                   <label className="grid gap-1.5 text-[12px] font-medium text-stone-700">
-                    Họ và tên <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
+                    <span className="whitespace-nowrap">
+                      Họ và tên <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
+                    </span>
                     <input
                       required
                       maxLength={150}
@@ -558,7 +562,9 @@ export const CartPage = () => {
                     />
                   </label>
                   <label className="grid gap-1.5 text-[12px] font-medium text-stone-700">
-                    Số điện thoại <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
+                    <span className="whitespace-nowrap">
+                      Số điện thoại <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
+                    </span>
                     <input
                       required
                       type="tel"
@@ -571,7 +577,9 @@ export const CartPage = () => {
                     />
                   </label>
                   <label className="grid gap-1.5 text-[12px] font-medium text-stone-700">
-                    Địa chỉ giao hàng <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
+                    <span className="whitespace-nowrap">
+                      Địa chỉ giao hàng <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
+                    </span>
                     <input
                       required
                       maxLength={255}
