@@ -568,8 +568,9 @@ export const CartPage = () => {
                     />
                   </label>
                   <label className="grid gap-1.5 text-[12px] font-medium text-stone-700">
-                    Địa chỉ giao hàng (không bắt buộc)
+                    Địa chỉ giao hàng (Bắt buộc)
                     <input
+                      required
                       maxLength={255}
                       value={requestForm.deliveryAddress}
                       onChange={(event) =>
