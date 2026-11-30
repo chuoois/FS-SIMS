@@ -10,7 +10,6 @@ const {
   getOrdersForLeader,
   findOrderById,
   leaderAcceptOrder,
-  leaderUpdateProgress,
   leaderSubmitInspection,
 } = require('../models/CustomerOrderModel');
 
@@ -141,37 +140,7 @@ async function leaderAccept(req, res, next) {
 }
 
 /**
- * 4. POST /api/leader-staff/orders/:id/progress
- * Tổ trưởng cập nhật tiến độ sản xuất: Đánh dấu Hoàn thành / Chưa hoàn thành
- * Body: { isCompleted: boolean, note/progressNote: string }
- */
-async function leaderProgress(req, res, next) {
-  try {
-    const orderId = parseOrderIdParam(req.params.id);
-    const leaderId = getLeaderUserId(req);
-    const { note, isCompleted, progressNote } = req.body;
-
-    const finalNote = note || progressNote;
-    const finalIsCompleted = isCompleted !== undefined ? Boolean(isCompleted) : undefined;
-
-    const order = await leaderUpdateProgress(orderId, leaderId, {
-      note: finalNote,
-      isCompleted: finalIsCompleted,
-    });
-
-    return res.status(200).json(buildSuccessResponse({
-      status: 200,
-      message: 'Cập nhật tiến độ sản xuất thành công',
-      data: toOrderManagementDTO(order),
-      req,
-    }));
-  } catch (error) {
-    return next(mapLeaderActionError(error, 'Lỗi khi cập nhật tiến độ'));
-  }
-}
-
-/**
- * 5 & 6. POST /api/leader-staff/orders/:id/submit-inspection
+ * 4 & 5. POST /api/leader-staff/orders/:id/submit-inspection
  * Tổ trưởng gửi yêu cầu nghiệm thu lên Chủ xưởng (chuyển sang UNDER_INSPECTION)
  * Hoặc nhận lại đơn khắc phục và nộp lại nếu Chủ xưởng nghiệm thu chưa đạt
  * Body: { note: string, images: string[] }
@@ -216,7 +185,6 @@ module.exports = {
   getLeaderOrders,
   getLeaderOrderDetail,
   leaderAccept,
-  leaderProgress,
   leaderSubmit,
   uploadInspectionImage,
 };

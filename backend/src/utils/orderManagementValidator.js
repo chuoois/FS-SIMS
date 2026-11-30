@@ -143,14 +143,8 @@ function toOrderManagementDTO(raw) {
     }
   }
 
-  let isProductionCompleted = false;
   let rejectReason = null;
   if (order.note) {
-    const lastDoneIdx = order.note.lastIndexOf('[PRODUCTION_DONE');
-    const lastPendingIdx = order.note.lastIndexOf('[PRODUCTION_PENDING');
-    if (lastDoneIdx !== -1) {
-      isProductionCompleted = lastDoneIdx > lastPendingIdx;
-    }
     const rejectMatch = order.note.match(/\[Nghiệm thu KHÔNG ĐẠT[^\]]*\]:\s*([^\n\r]+)/i);
     if (rejectMatch && rejectMatch[1]) {
       rejectReason = rejectMatch[1].trim();
@@ -191,7 +185,6 @@ function toOrderManagementDTO(raw) {
     leaderName: order.staff?.full_name || null,
     inspectionImages,
     inspectionNote,
-    isProductionCompleted,
     rejectReason,
     note: order.note,
     createdAt: order.createdate,

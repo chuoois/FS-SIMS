@@ -874,43 +874,6 @@ async function leaderAcceptOrder(orderId, leaderId) {
 }
 
 /**
- * Leader cập nhật tiến độ / ghi chú xưởng
- */
-async function leaderUpdateProgress(orderId, leaderId, { note, isCompleted } = {}) {
-  const order = await CustomerOrder.findByPk(orderId);
-  if (!order) {
-    throw new Error('Không tìm thấy đơn hàng.');
-  }
-  const isAllowed = await verifyLeaderOrderPermission(order, leaderId);
-  if (!isAllowed) {
-    throw new Error('Bạn không có quyền cập nhật tiến độ cho đơn hàng này.');
-  }
-  if (order.status !== 'IN_PRODUCTION') {
-    throw new Error('Chỉ có thể cập nhật tiến độ khi đơn đang ở trạng thái Đang gia công (IN_PRODUCTION).');
-  }
-
-  const dateStr = new Date().toLocaleDateString('vi-VN');
-  let newLine;
-  if (isCompleted === true) {
-    newLine = `[PRODUCTION_DONE - ${dateStr}]: Tổ trưởng đánh dấu hoàn thành sản xuất${note ? '. ' + String(note).trim() : ''}`;
-  } else {
-    newLine = `[PRODUCTION_PENDING - ${dateStr}]: Chưa hoàn thành${note ? '. Ghi chú: ' + String(note).trim() : ''}`;
-  }
-
-  // Giữ tối đa 490 ký tự để không tràn DB
-  const updatedNote = order.note
-    ? `${order.note}\n${newLine}`.slice(-490)
-    : newLine;
-
-  await order.update({
-    note: updatedNote,
-    modifieby: String(leaderId),
-  });
-
-  return findOrderById(orderId);
-}
-
-/**
  * Leader hoàn thành sản xuất và gửi yêu cầu nghiệm thu lên Owner
  */
 async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) {
@@ -1187,7 +1150,6 @@ module.exports = {
   assignLeaderToCustomerOrder,
   verifyLeaderOrderPermission,
   leaderAcceptOrder,
-  leaderUpdateProgress,
   leaderSubmitInspection,
   ownerInspectOrder,
   confirmDelivery,

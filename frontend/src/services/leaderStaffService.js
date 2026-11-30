@@ -39,18 +39,7 @@ export async function leaderAcceptOrder(orderId, payload = {}) {
 }
 
 /**
- * 4. Tổ trưởng cập nhật tiến độ sản xuất (Hoàn thành / Chưa hoàn thành)
- * @param {number|string} orderId
- * @param {{ isCompleted?: boolean, progressNote?: string, note?: string }} payload
- * @returns {Promise<{ status: number, message: string, data: Object }>}
- */
-export async function leaderUpdateProgress(orderId, payload = {}) {
-  const response = await api.post(`/leader-staff/orders/${orderId}/progress`, payload);
-  return response.data;
-}
-
-/**
- * 5 & 6. Tổ trưởng gửi yêu cầu nghiệm thu lên Chủ xưởng (hoặc nộp lại sau khi khắc phục)
+ * 4 & 5. Tổ trưởng gửi yêu cầu nghiệm thu lên Chủ xưởng (hoặc nộp lại sau khi khắc phục)
  * @param {number|string} orderId
  * @param {{ note?: string, images?: string[] }} payload
  * @returns {Promise<{ status: number, message: string, data: Object }>}
@@ -61,7 +50,7 @@ export async function leaderSubmitInspection(orderId, payload = {}) {
 }
 
 /**
- * 7. Upload hình ảnh nghiệm thu sản phẩm lên server / Cloudinary
+ * 6. Upload hình ảnh nghiệm thu sản phẩm lên server / Cloudinary
  * @param {File[]|FileList|File} files
  * @returns {Promise<{ status: number, message: string, data: string[] }>}
  */
