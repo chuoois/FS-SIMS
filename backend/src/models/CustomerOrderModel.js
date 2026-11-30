@@ -13,7 +13,10 @@ const { OrderRequest } = require('./OrderRequestModel');
 const { OrderRequestItem } = require('./OrderRequestItemModel');
 const { OrderRequestImage } = require('./OrderRequestImageModel');
 const { CustomerOrderImage } = require('./CustomerOrderImageModel');
-const { stripInspectionImageTagsFromNote } = require('../utils/saleOrderValidator');
+const {
+  buildOrderSettlementUpdate,
+  stripInspectionImageTagsFromNote,
+} = require('../utils/saleOrderValidator');
 
 const CustomerOrder = sequelize.define('CustomerOrder', {
   order_id: { type: DataTypes.BIGINT, allowNull: false, primaryKey: true, autoIncrement: true },
@@ -538,12 +541,12 @@ async function getOrdersWithPagination({
       },
       ...(CustomerOrder.associations?.inspectionImages
         ? [
-            {
-              model: CustomerOrderImage,
-              as: 'inspectionImages',
-              required: false,
-            },
-          ]
+          {
+            model: CustomerOrderImage,
+            as: 'inspectionImages',
+            required: false,
+          },
+        ]
         : []),
     ],
     order: orderOptions,
@@ -658,12 +661,12 @@ async function findCustomerOrderById(orderId, customerAccountId) {
       },
       ...(CustomerOrder.associations?.inspectionImages
         ? [
-            {
-              model: CustomerOrderImage,
-              as: 'inspectionImages',
-              required: false,
-            },
-          ]
+          {
+            model: CustomerOrderImage,
+            as: 'inspectionImages',
+            required: false,
+          },
+        ]
         : []),
     ],
   });
@@ -1153,6 +1156,7 @@ async function completeDelivery(
     settleRemaining,
     paymentNote,
   });
+
   if (!settlement.isValid) {
     throw new Error(settlement.error);
   }
