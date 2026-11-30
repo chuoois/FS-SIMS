@@ -74,8 +74,14 @@ describe('customerOrderController', () => {
       const request = {
         request_id: 34,
         request_code: 'REQ-34',
-        title: 'Custom table',
-        items: [{ request_item_id: 1, item_name: 'Table', quantity: 2 }],
+        order_type: 'READY',
+        title: 'Cart request',
+        items: [{
+          request_item_id: 1,
+          item_name: 'Table',
+          quantity: 2,
+          unit_price: 1500,
+        }],
       };
       getCustomerOrdersWithPagination.mockResolvedValue({
         orders: [
@@ -107,7 +113,8 @@ describe('customerOrderController', () => {
           {
             requestId: 34,
             requestCode: 'REQ-34',
-            title: 'Custom table',
+            orderType: 'READY',
+            title: 'Cart request',
             description: undefined,
             contactName: undefined,
             contactPhone: undefined,
@@ -117,13 +124,14 @@ describe('customerOrderController', () => {
             budgetMin: undefined,
             budgetMax: undefined,
             quotedPrice: undefined,
+            totalAmount: 3000,
             rejectReason: undefined,
             createdAt: undefined,
             items: [{
               requestItemId: 1,
               itemName: 'Table',
               quantity: 2,
-              unitPrice: undefined,
+              unitPrice: 1500,
               description: undefined,
               lengthCm: undefined,
               widthCm: undefined,

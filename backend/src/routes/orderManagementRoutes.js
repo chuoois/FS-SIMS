@@ -21,7 +21,6 @@ const {
 const {
   getLeaderOrders,
   leaderAccept,
-  leaderProgress,
   leaderSubmit,
   uploadInspectionImage,
 } = require('../controllers/leaderStaffController');
@@ -47,7 +46,6 @@ router.post('/owner/requests/:id/cancel', requireRole('OWNER'), cancelOwnerReque
 // ── 3. Leader (Tổ trưởng xưởng) xử lý sản xuất ──────────────
 router.get('/leader/orders', requireRole('LEADERSTAFF', 'OWNER'), getLeaderOrders);
 router.post('/leader/orders/:id/accept', requireRole('LEADERSTAFF', 'OWNER'), leaderAccept);
-router.post('/leader/orders/:id/progress', requireRole('LEADERSTAFF', 'OWNER'), leaderProgress);
 router.post('/leader/orders/:id/submit-inspection', requireRole('LEADERSTAFF', 'OWNER'), leaderSubmit);
 
 // ── 4. Upload hình ảnh nghiệm thu sản phẩm ─────────────────

@@ -9,7 +9,6 @@ jest.mock('../src/models/CustomerOrderModel', () => ({
   getOrdersForLeader: jest.fn(),
   findOrderById: jest.fn(),
   leaderAcceptOrder: jest.fn(),
-  leaderUpdateProgress: jest.fn(),
   leaderSubmitInspection: jest.fn(),
 }));
 
@@ -17,7 +16,6 @@ const {
   getOrdersForLeader,
   findOrderById,
   leaderAcceptOrder,
-  leaderUpdateProgress,
   leaderSubmitInspection,
 } = require('../src/models/CustomerOrderModel');
 
@@ -27,7 +25,6 @@ const {
   getLeaderOrders,
   getLeaderOrderDetail,
   leaderAccept,
-  leaderProgress,
   leaderSubmit,
   uploadInspectionImage,
 } = require('../src/controllers/leaderStaffController');
@@ -344,81 +341,6 @@ describe('leaderStaffController', () => {
         400,
         'Chỉ có thể tiếp nhận đơn hàng đang ở trạng thái Chờ tiếp nhận (CONFIRMED).'
       );
-    });
-  });
-
-  describe('leaderProgress', () => {
-    test('UTCID15 - Forwards 400 ApiError when order ID is invalid', async () => {
-      const req = createRequest({ params: { id: '-3' } });
-      const res = createResponse();
-
-      await leaderProgress(req, res, next);
-
-      expectApiError(next, 400, 'Mã đơn hàng không hợp lệ.');
-      expect(leaderUpdateProgress).not.toHaveBeenCalled();
-    });
-
-    test('UTCID16 - Updates production progress using note and isCompleted', async () => {
-      const req = createRequest({
-        params: { id: '101' },
-        body: { note: 'Đã hoàn thiện phần mộc', isCompleted: true },
-      });
-      const res = createResponse();
-      leaderUpdateProgress.mockResolvedValue(
-        createMockOrder({
-          status: 'IN_PRODUCTION',
-          note: '[PRODUCTION_DONE - 26/11/2026]: Tổ trưởng đánh dấu hoàn thành sản xuất. Đã hoàn thiện phần mộc',
-        })
-      );
-
-      await leaderProgress(req, res, next);
-
-      expect(leaderUpdateProgress).toHaveBeenCalledWith(101, 12, {
-        note: 'Đã hoàn thiện phần mộc',
-        isCompleted: true,
-      });
-      expect(next).not.toHaveBeenCalled();
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: 200,
-          message: 'Cập nhật tiến độ sản xuất thành công',
-          data: expect.objectContaining({
-            orderId: 101,
-            isProductionCompleted: true,
-          }),
-        })
-      );
-    });
-
-    test('UTCID17 - Falls back to progressNote and leaves isCompleted undefined when omitted', async () => {
-      const req = createRequest({
-        params: { id: '101' },
-        body: { progressNote: 'Đang sơn PU lớp 1' },
-      });
-      const res = createResponse();
-      leaderUpdateProgress.mockResolvedValue(createMockOrder({ status: 'IN_PRODUCTION' }));
-
-      await leaderProgress(req, res, next);
-
-      expect(leaderUpdateProgress).toHaveBeenCalledWith(101, 12, {
-        note: 'Đang sơn PU lớp 1',
-        isCompleted: undefined,
-      });
-      expect(res.status).toHaveBeenCalledWith(200);
-    });
-
-    test('UTCID18 - Forwards 403 ApiError when leader lacks permission', async () => {
-      const req = createRequest({
-        params: { id: '101' },
-        body: { note: 'Test' },
-      });
-      const res = createResponse();
-      leaderUpdateProgress.mockRejectedValue(new Error('Bạn không có quyền cập nhật tiến độ cho đơn hàng này.'));
-
-      await leaderProgress(req, res, next);
-
-      expectApiError(next, 403, 'Bạn không có quyền cập nhật tiến độ cho đơn hàng này.');
     });
   });
 

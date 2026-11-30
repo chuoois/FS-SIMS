@@ -1135,9 +1135,12 @@ async function confirmDelivery(orderId, { deliveryAddress, deliveryDate, note, u
 }
 
 /**
- * Sales xác nhận giao hàng thành công -> Chuyển sang COMPLETED
+ * Sales xác nhận giao hàng thành công & tất toán phần còn lại -> Chuyển sang COMPLETED
  */
-async function completeDelivery(orderId, { updatedBy } = {}) {
+async function completeDelivery(
+  orderId,
+  { updatedBy, settleRemaining = true, paymentNote } = {}
+) {
   const order = await CustomerOrder.findByPk(orderId);
   if (!order) {
     throw new Error('Không tìm thấy đơn hàng.');
@@ -1146,9 +1149,19 @@ async function completeDelivery(orderId, { updatedBy } = {}) {
     throw new Error('Chỉ có thể hoàn tất khi đơn hàng đã sẵn sàng giao (READY_TO_DELIVER) hoặc đang giao hàng.');
   }
 
+  const settlement = buildOrderSettlementUpdate(order, {
+    settleRemaining,
+    paymentNote,
+  });
+  if (!settlement.isValid) {
+    throw new Error(settlement.error);
+  }
+
   await order.update({
     status: 'COMPLETED',
+    paid_amount: settlement.value.nextPaidAmount,
     delivered_date: new Date(),
+    note: settlement.value.nextNote,
     modifieby: updatedBy || null,
   });
 
@@ -1282,7 +1295,6 @@ module.exports = {
   assignLeaderToCustomerOrder,
   verifyLeaderOrderPermission,
   leaderAcceptOrder,
-  leaderUpdateProgress,
   leaderSubmitInspection,
   ownerInspectOrder,
   confirmDelivery,

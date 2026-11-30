@@ -116,12 +116,12 @@ File test nằm ở `frontend/src/tests/CreateUserPage.test.jsx` — test render
 ## Dừng & xoá container
 ```bash
 docker-compose down          # dừng, giữ lại data MySQL (volume)
-docker-compose down -v       # dừng và xoá luôn data MySQL
-```
-# Chỉ restart container backend (không rebuild toàn bộ)
-docker-compose restart backend
-# Chỉ restart container fronend(không rebuild toàn bộ)
-docker-compose restart frontend
 
-# Hoặc nếu đổi package.json mới chạy full build
-docker-compose up --build
+docker-compose down -v       # dừng và xoá luôn data MySQL
+
+docker-compose restart backend  # Chỉ restart container backend (không rebuild toàn bộ)
+
+docker-compose restart frontend # Chỉ restart container fronend(không rebuild toàn bộ)
+
+docker-compose up --build       # Hoặc nếu đổi package.json mới chạy full build
+```

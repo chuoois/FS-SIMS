@@ -20,6 +20,15 @@ function validateCreateCartRequestInput(input = {}) {
     return { isValid: false, error: 'Thông tin yêu cầu không hợp lệ.' };
   }
 
+  if (
+    !Array.isArray(input.productIds)
+    || input.productIds.length === 0
+    || input.productIds.some((productId) => !Number.isInteger(productId) || productId <= 0)
+  ) {
+    return { isValid: false, error: 'Danh sách sản phẩm cần gửi không hợp lệ.' };
+  }
+  const productIds = [...new Set(input.productIds)];
+
   const contactName = typeof input.contactName === 'string' ? input.contactName.trim() : '';
   if (!contactName) {
     return { isValid: false, error: 'Tên người nhận là bắt buộc.' };
@@ -46,6 +55,7 @@ function validateCreateCartRequestInput(input = {}) {
     value: {
       contactName,
       contactPhone,
+      productIds,
       deliveryAddress: deliveryAddress.value,
       description: description.value,
     },

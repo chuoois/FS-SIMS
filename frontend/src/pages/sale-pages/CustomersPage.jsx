@@ -28,7 +28,6 @@ import {
   deleteSaleCustomer,
 } from '../../services/saleOrderService';
 import { TablePagination } from '../../components/common/TablePagination';
-import { AccountStatusBadge } from '../../components/common/StatusBadge';
 
 // ─── Helpers ──────────────────────────────────────────────
 const formatDate = (d) =>
@@ -168,13 +167,9 @@ function CustomerDetailModal({ customerId, onClose, onEdit }) {
                     <span className="text-[11px] text-stone-500 block">Số điện thoại:</span>
                     <span className="text-xs font-mono font-medium text-stone-800">{customer.phone_number || '—'}</span>
                   </div>
-                  <div className="rounded-lg border border-stone-200 p-3 bg-stone-50/50">
+                  <div className="sm:col-span-2 rounded-lg border border-stone-200 p-3 bg-stone-50/50">
                     <span className="text-[11px] text-stone-500 block">Địa chỉ email:</span>
                     <span className="text-xs text-stone-800 break-all">{customer.email || '—'}</span>
-                  </div>
-                  <div className="rounded-lg border border-stone-200 p-3 bg-stone-50/50">
-                    <span className="text-[11px] text-stone-500 block">Trạng thái tài khoản:</span>
-                    <div className="mt-0.5"><AccountStatusBadge status={customer.status} /></div>
                   </div>
                   <div className="sm:col-span-2 rounded-lg border border-stone-200 p-3 bg-stone-50/50">
                     <span className="text-[11px] text-stone-500 block">Địa chỉ giao hàng:</span>
@@ -459,7 +454,7 @@ function CustomerFormModal({
             </h3>
             <p className="text-[11px] text-stone-500">
               {isEdit
-                ? 'Cập nhật hồ sơ liên hệ và trạng thái tài khoản khách hàng'
+                ? 'Cập nhật hồ sơ liên hệ khách hàng'
                 : 'Tạo tài khoản hồ sơ khách hàng vào hệ thống'}
             </p>
           </div>
@@ -529,21 +524,7 @@ function CustomerFormModal({
           </div>
 
           {isEdit && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label htmlFor="customer-status" className="block text-xs font-medium text-stone-700 mb-1">
-                  Trạng thái
-                </label>
-                <select
-                  id="customer-status"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 bg-white py-2 px-2.5 text-xs text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
-                >
-                  <option value="ACTIVE">Đang hoạt động</option>
-                  <option value="INACTIVE">Ngừng hoạt động</option>
-                </select>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="customer-gender" className="block text-xs font-medium text-stone-700 mb-1">
                   Giới tính
@@ -974,36 +955,6 @@ export function CustomersPage() {
 
       {/* ── 2. BỘ LỌC & TÌM KIẾM ─────────────────────────────── */}
       <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-xs space-y-4">
-        {/* Tabs trạng thái kèm số lượng */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-stone-100 pb-3">
-          {[
-            { key: 'ALL', label: 'Tất cả khách hàng', count: stats.total },
-            { key: 'ACTIVE', label: 'Đang hoạt động', count: stats.active },
-            { key: 'INACTIVE', label: 'Ngừng hoạt động', count: stats.inactive },
-          ].map((tab) => {
-            const isActive = filters.status === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => handleFilterChange('status', tab.key)}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${isActive
-                    ? 'bg-stone-900 text-white font-semibold'
-                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
-                  }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-medium ${isActive ? 'bg-stone-700 text-white' : 'bg-stone-200 text-stone-700'
-                    }`}
-                >
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
         {/* Thanh tìm kiếm */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="w-full sm:w-44 shrink-0">
@@ -1107,7 +1058,6 @@ export function CustomersPage() {
                   <th scope="col" className="py-3.5 pl-4 pr-3 sm:pl-6 w-12">#</th>
                   <th scope="col" className="px-3 py-3.5">Khách hàng</th>
                   <th scope="col" className="px-3 py-3.5">Số điện thoại</th>
-                  <th scope="col" className="px-3 py-3.5 text-center">Trạng thái</th>
                   <th scope="col" className="px-3 py-3.5 text-center">Yêu cầu</th>
                   <th scope="col" className="px-3 py-3.5 text-center">Hợp đồng</th>
                   <th scope="col" className="px-3 py-3.5 text-center">Đơn hàng</th>
@@ -1134,9 +1084,6 @@ export function CustomersPage() {
                     </td>
                     <td className="px-3 py-3.5 text-stone-800 font-mono">
                       {c.phone_number || '—'}
-                    </td>
-                    <td className="px-3 py-3.5 text-center">
-                      <AccountStatusBadge status={c.status} />
                     </td>
                     <td className="px-3 py-3.5 text-center font-mono font-medium text-stone-700">
                       {c.totalRequests || 0}

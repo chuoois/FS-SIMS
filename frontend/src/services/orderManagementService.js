@@ -128,15 +128,7 @@ export async function leaderAcceptOrder(orderId, payload = {}) {
 }
 
 /**
- * 13. Tổ trưởng cập nhật tiến độ sản xuất
- */
-export async function leaderUpdateProgress(orderId, payload = {}) {
-  const response = await api.post(`/order-management/leader/orders/${orderId}/progress`, payload);
-  return response.data;
-}
-
-/**
- * 14. Tổ trưởng gửi yêu cầu nghiệm thu lên Owner
+ * 13. Tổ trưởng gửi yêu cầu nghiệm thu lên Owner
  */
 export async function leaderSubmitInspection(orderId, payload = {}) {
   const response = await api.post(`/order-management/leader/orders/${orderId}/submit-inspection`, payload);

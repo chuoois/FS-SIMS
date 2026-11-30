@@ -212,6 +212,12 @@ export const OrdersPage = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [previewImg, setPreviewImg] = useState(null);
 
+  // ── Modal Xác nhận hoàn tất & Tất toán ─────────────────────
+  const [completeModalOpen, setCompleteModalOpen] = useState(false);
+  const [completingOrder, setCompletingOrder] = useState(null);
+  const [paymentNote, setPaymentNote] = useState('');
+  const [confirmSettled, setConfirmSettled] = useState(false);
+
   // ── Thống kê tổng quan cho Tabs trạng thái ───────────────────
   const stats = useMemo(() => {
     const total = pagination.totalItems || orders.length;
@@ -307,6 +313,8 @@ export const OrdersPage = () => {
       if (e.key === 'Escape') {
         if (previewImg) {
           setPreviewImg(null);
+        } else if (completeModalOpen) {
+          setCompleteModalOpen(false);
         } else if (modalOpen) {
           setModalOpen(false);
         }
@@ -314,7 +322,7 @@ export const OrdersPage = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [previewImg, modalOpen]);
+  }, [previewImg, completeModalOpen, modalOpen]);
 
   // ── Mở modal xem chi tiết đơn hàng ──────────────────────────
   const handleViewDetail = async (order) => {
@@ -330,19 +338,57 @@ export const OrdersPage = () => {
     }
   };
 
-  const handleCompleteOrder = async (orderId) => {
-    if (!window.confirm('Xác nhận khách hàng đã nhận đủ sản phẩm gỗ và hoàn tất thanh toán (COMPLETED)?')) return;
+  const handleOpenCompleteModal = (order) => {
+    if (!order) return;
+    const remaining = Math.max(0, Number(order.remainingAmount) || 0);
+    setCompletingOrder(order);
+    setPaymentNote('');
+    setConfirmSettled(remaining === 0);
+    setCompleteModalOpen(true);
+  };
+
+  const handleConfirmCompleteOrder = async (e) => {
+    e.preventDefault();
+    if (!completingOrder) return;
+    const remaining = Math.max(0, Number(completingOrder.remainingAmount) || 0);
+    if (remaining > 0 && !confirmSettled) {
+      toast.error('Vui lòng xác nhận đã thu đủ số tiền còn lại trước khi hoàn tất.');
+      return;
+    }
+
     try {
       setDeliveryActionLoading(true);
-      await completeOrderDelivery(orderId);
-      toast.success('Đã hoàn tất đơn hàng thành công!');
+      const payload = {
+        settleRemaining: true,
+        paymentNote: paymentNote.trim() || undefined,
+      };
+      const res = await completeOrderDelivery(completingOrder.orderId, payload);
+      const updatedOrder = res?.order || res?.data || null;
+
+      toast.success(
+        remaining > 0
+          ? 'Đã tất toán phần còn lại và hoàn tất đơn hàng!'
+          : 'Đã hoàn tất đơn hàng thành công!'
+      );
+      setCompleteModalOpen(false);
+      setCompletingOrder(null);
+      setPaymentNote('');
+      setConfirmSettled(false);
       fetchOrdersList();
-      if (selectedOrder && selectedOrder.orderId === orderId) {
-        setSelectedOrder((prev) => ({ ...prev, status: 'COMPLETED' }));
+
+      if (selectedOrder && selectedOrder.orderId === completingOrder.orderId) {
+        setSelectedOrder((prev) =>
+          updatedOrder || {
+            ...prev,
+            status: 'COMPLETED',
+            paidAmount: prev.totalAmount,
+            remainingAmount: 0,
+          }
+        );
       }
     } catch (err) {
       console.error('Lỗi khi hoàn tất đơn:', err);
-      toast.error(err.response?.data?.message || 'Không thể hoàn tất đơn hàng.');
+      toast.error(err.response?.data?.detail || err.response?.data?.message || 'Không thể hoàn tất đơn hàng.');
     } finally {
       setDeliveryActionLoading(false);
     }
@@ -566,14 +612,14 @@ export const OrdersPage = () => {
             <tbody className="divide-y divide-stone-100 bg-white">
               {loading ? (
                 <tr>
-                  <td colSpan="8" className="py-16 text-center text-stone-500">
+                  <td colSpan="9" className="py-16 text-center text-stone-500">
                     <RotateCw className="mx-auto h-6 w-6 animate-spin text-stone-400" />
                     <p className="mt-2 text-xs">Đang tải danh sách đơn hàng...</p>
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="py-16 text-center text-stone-500">
+                  <td colSpan="9" className="py-16 text-center text-stone-500">
                     <Package className="mx-auto h-10 w-10 text-stone-300" />
                     <p className="mt-2 text-sm font-semibold text-stone-800">
                       Không tìm thấy đơn hàng nào
@@ -638,13 +684,13 @@ export const OrdersPage = () => {
                     </td>
                     <td className="px-3 py-3.5 text-center pr-4 sm:pr-6">
                       <div className="inline-flex items-center justify-center gap-1.5">
-                        {o.status === 'READY_TO_DELIVER' && (
+                        {(o.status === 'READY_TO_DELIVER' || o.status === 'DELIVERING') && (
                           <button
                             type="button"
                             disabled={deliveryActionLoading}
-                            onClick={() => handleCompleteOrder(o.orderId)}
+                            onClick={() => handleOpenCompleteModal(o)}
                             className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-700"
-                            title="Xác nhận hoàn tất đơn hàng"
+                            title="Xác nhận giao hàng & tất toán đơn hàng"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                             <span>Hoàn tất</span>
@@ -1077,7 +1123,7 @@ export const OrdersPage = () => {
                   <button
                     type="button"
                     disabled={deliveryActionLoading}
-                    onClick={() => handleCompleteOrder(selectedOrder.orderId)}
+                    onClick={() => handleOpenCompleteModal(selectedOrder)}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                   >
                     <CheckCircle2 className="h-4 w-4" />
@@ -1093,6 +1139,134 @@ export const OrdersPage = () => {
                 Đóng
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Xác nhận hoàn tất & Tất toán đơn hàng */}
+      {completeModalOpen && completingOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto"
+          onClick={(e) => !deliveryActionLoading && e.target === e.currentTarget && setCompleteModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="complete-settlement-title"
+            className="w-full max-w-md rounded-xl border border-stone-200 bg-white shadow-xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between border-b border-stone-200 px-5 py-4">
+              <div>
+                <h2 id="complete-settlement-title" className="text-base font-bold text-stone-900">
+                  Hoàn tất đơn hàng {completingOrder.orderCode}
+                </h2>
+                <p className="mt-0.5 text-xs text-stone-500">
+                  Khách hàng: <span className="font-medium text-stone-800">{completingOrder.contactName}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={deliveryActionLoading}
+                onClick={() => setCompleteModalOpen(false)}
+                aria-label="Đóng hộp thoại tất toán"
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmCompleteOrder} className="p-5 space-y-4 text-xs text-stone-800">
+              <div className="rounded-lg border border-stone-200 bg-stone-50 p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-stone-600">Tổng giá trị đơn hàng</span>
+                  <span className="font-mono font-semibold text-stone-900">
+                    {formatVND(completingOrder.totalAmount)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-stone-600">Đã đặt cọc / đã thanh toán</span>
+                  <span className="font-mono font-semibold text-emerald-700">
+                    {formatVND(completingOrder.paidAmount)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between border-t border-stone-200 pt-2">
+                  <span className="font-semibold text-stone-900">Số tiền còn lại cần thu</span>
+                  <span
+                    className={`font-mono text-sm font-bold ${
+                      Number(completingOrder.remainingAmount) > 0 ? 'text-rose-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {formatVND(completingOrder.remainingAmount)}
+                  </span>
+                </div>
+              </div>
+
+              {Number(completingOrder.remainingAmount) > 0 ? (
+                <>
+                  <label className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmSettled}
+                      onChange={(e) => setConfirmSettled(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-stone-300 text-emerald-700 focus-visible:ring-2 focus-visible:ring-stone-900"
+                    />
+                    <span className="font-medium text-stone-800">
+                      Xác nhận khách hàng đã nhận đủ hàng và thanh toán nốt{' '}
+                      <strong className="font-mono text-emerald-800">
+                        {formatVND(completingOrder.remainingAmount)}
+                      </strong>
+                    </span>
+                  </label>
+
+                  <div>
+                    <label htmlFor="settlement-note" className="block font-semibold text-stone-700 mb-1">
+                      Ghi chú tất toán (tùy chọn)
+                    </label>
+                    <input
+                      id="settlement-note"
+                      type="text"
+                      maxLength={200}
+                      value={paymentNote}
+                      onChange={(e) => setPaymentNote(e.target.value)}
+                      placeholder="VD: Đã nhận đủ tiền khi bàn giao hàng"
+                      className="w-full rounded-lg border border-stone-300 px-3 py-2 text-xs text-stone-900 placeholder:text-stone-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-emerald-800">
+                  Đơn hàng đã thanh toán đủ 100%. Xác nhận khách hàng đã nhận đủ sản phẩm để hoàn tất đơn.
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 border-t border-stone-200 pt-3">
+                <button
+                  type="button"
+                  disabled={deliveryActionLoading}
+                  onClick={() => setCompleteModalOpen(false)}
+                  className="rounded-lg border border-stone-300 bg-white px-4 py-2 font-medium text-stone-700 transition hover:bg-stone-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    deliveryActionLoading ||
+                    (Number(completingOrder.remainingAmount) > 0 && !confirmSettled)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>
+                    {deliveryActionLoading
+                      ? 'Đang xử lý...'
+                      : Number(completingOrder.remainingAmount) > 0
+                        ? 'Xác nhận tất toán & Hoàn tất'
+                        : 'Xác nhận hoàn tất đơn'}
+                  </span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

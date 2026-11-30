@@ -6,9 +6,8 @@
 // 1. Xem danh sách các đơn hàng được Owner phân công cho Tổ trưởng
 // 2. Tiếp nhận đơn hàng sản xuất (chuyển sang IN_PRODUCTION)
 // 3. Xem bản vẽ khóa, thông số kỹ thuật (Dài x Rộng x Cao cm), chất liệu, màu sắc
-// 4. Cập nhật tiến độ sản xuất (Hoàn thành / Chưa hoàn thành)
-// 5. Gửi yêu cầu nghiệm thu lên Chủ xưởng (chuyển sang UNDER_INSPECTION)
-// 6. Nhận lại đơn nếu Chủ xưởng nghiệm thu chưa đạt (khắc phục và nộp lại)
+// 4. Gửi yêu cầu nghiệm thu lên Chủ xưởng (chuyển sang UNDER_INSPECTION)
+// 5. Nhận lại đơn nếu Chủ xưởng nghiệm thu chưa đạt (khắc phục và nộp lại)
 // =========================================================
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
@@ -27,9 +26,6 @@ import {
   X,
   FileCheck,
   AlertCircle,
-  RefreshCw,
-  CheckSquare,
-  Square,
   Palette,
   Ruler,
 } from 'lucide-react';
@@ -37,7 +33,6 @@ import toast from 'react-hot-toast';
 import {
   getLeaderOrders,
   leaderAcceptOrder,
-  leaderUpdateProgress,
   leaderSubmitInspection,
   uploadInspectionImages,
   getLeaderOrderDetail,
@@ -139,11 +134,6 @@ export const LeaderOrdersPage = () => {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
-  // Modal Cập nhật tiến độ
-  const [progressModalOpen, setProgressModalOpen] = useState(false);
-  const [progressIsCompleted, setProgressIsCompleted] = useState(false);
-  const [progressNote, setProgressNote] = useState('');
-
   // Modal Gửi nghiệm thu
   const [inspectionModalOpen, setInspectionModalOpen] = useState(false);
   const [inspectionNote, setInspectionNote] = useState('');
@@ -203,13 +193,12 @@ export const LeaderOrdersPage = () => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         if (detailModalOpen) setDetailModalOpen(false);
-        if (progressModalOpen) setProgressModalOpen(false);
         if (inspectionModalOpen) setInspectionModalOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [detailModalOpen, progressModalOpen, inspectionModalOpen]);
+  }, [detailModalOpen, inspectionModalOpen]);
 
   // Thống kê nhanh 4 chỉ số KPI tổng quan
   const stats = useMemo(() => {
@@ -260,45 +249,6 @@ export const LeaderOrdersPage = () => {
     } catch (err) {
       console.error('Lỗi khi tiếp nhận đơn:', err);
       toast.error(err.response?.data?.detail || err.response?.data?.message || 'Không thể tiếp nhận đơn hàng.');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  // 2. Mở modal cập nhật tiến độ
-  const handleOpenProgressModal = (order) => {
-    setSelectedOrder(order);
-    setProgressIsCompleted(order.isProductionCompleted || false);
-    setProgressNote('');
-    setProgressModalOpen(true);
-  };
-
-  // 2. Submit cập nhật tiến độ
-  const handleUpdateProgressSubmit = async (e) => {
-    e.preventDefault();
-    if (!selectedOrder) return;
-    try {
-      setActionLoading(true);
-      const res = await leaderUpdateProgress(selectedOrder.orderId, {
-        isCompleted: progressIsCompleted,
-        progressNote: progressNote.trim(),
-      });
-      toast.success(
-        progressIsCompleted
-          ? '✅ Đã đánh dấu hoàn thành sản xuất!'
-          : '📋 Đã cập nhật trạng thái chưa hoàn thành.'
-      );
-      setProgressModalOpen(false);
-      setProgressNote('');
-      setProgressIsCompleted(false);
-      fetchOrders();
-      if (selectedOrder) {
-        const updatedOrder = res?.data ?? res?.order;
-        setSelectedOrder((prev) => updatedOrder || { ...prev, isProductionCompleted: progressIsCompleted });
-      }
-    } catch (err) {
-      console.error('Lỗi cập nhật tiến độ:', err);
-      toast.error(err.response?.data?.detail || err.response?.data?.message || 'Không thể cập nhật tiến độ.');
     } finally {
       setActionLoading(false);
     }
@@ -611,7 +561,6 @@ export const LeaderOrdersPage = () => {
                 <th className="px-4 py-3">Hợp đồng</th>
                 <th className="px-4 py-3">Loại đơn</th>
                 <th className="px-4 py-3">Ngày giao mong muốn</th>
-                <th className="px-4 py-3 text-center">Tiến độ nội bộ</th>
                 <th className="px-4 py-3 text-center">Trạng thái</th>
                 <th className="px-4 py-3 text-center">Thao tác sản xuất</th>
               </tr>
@@ -619,14 +568,14 @@ export const LeaderOrdersPage = () => {
             <tbody className="divide-y divide-stone-100">
               {loading ? (
                 <tr>
-                  <td colSpan="8" className="py-12 text-center text-stone-500">
+                  <td colSpan="7" className="py-12 text-center text-stone-500">
                     <RotateCw className="mx-auto h-6 w-6 animate-spin text-amber-800" />
                     <p className="mt-2 text-xs">Đang tải danh sách đơn sản xuất...</p>
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="py-12 text-center text-stone-500">
+                  <td colSpan="7" className="py-12 text-center text-stone-500">
                     <Package className="mx-auto h-10 w-10 text-stone-300" />
                     <p className="mt-2 text-sm font-semibold text-stone-800">Chưa có đơn hàng nào được phân công</p>
                     <p className="mt-1 text-xs text-stone-500">Khi Chủ xưởng duyệt và giao đơn, danh sách sẽ hiển thị tại đây.</p>
@@ -659,21 +608,6 @@ export const LeaderOrdersPage = () => {
                     <td className="px-4 py-3 text-stone-600 font-mono">
                       {o.expectedDate ? o.expectedDate.split('T')[0] : '---'}
                     </td>
-                    <td className="px-4 py-3 text-center">
-                      {o.status === 'IN_PRODUCTION' || o.status === 'UNDER_INSPECTION' ? (
-                        o.isProductionCompleted ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                            <CheckCircle2 className="h-3 w-3" /> Đã hoàn thành
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                            <Clock className="h-3 w-3" /> Đang làm
-                          </span>
-                        )
-                      ) : (
-                        <span className="text-stone-400">—</span>
-                      )}
-                    </td>
                     <td className="px-4 py-3 text-center">{getStatusBadge(o.status, o.rejectReason)}</td>
                     <td className="px-4 py-3 text-center">
                       <div className="flex items-center justify-center gap-1.5 flex-wrap">
@@ -697,24 +631,15 @@ export const LeaderOrdersPage = () => {
                           </button>
                         )}
 
-                        {/* Cập nhật tiến độ & gửi nghiệm thu khi IN_PRODUCTION */}
+                        {/* Gửi nghiệm thu khi IN_PRODUCTION */}
                         {o.status === 'IN_PRODUCTION' && (
-                          <>
-                            <button
-                              onClick={() => handleOpenProgressModal(o)}
-                              className={`inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 active:bg-stone-100 ${focusRing}`}
-                            >
-                              {o.isProductionCompleted ? <CheckSquare className="h-3 w-3 text-emerald-700" /> : <Square className="h-3 w-3 text-stone-400" />}
-                              Tiến độ
-                            </button>
-                            <button
-                              onClick={() => handleOpenInspectionModal(o)}
-                              className={`inline-flex items-center gap-1 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-amber-950 active:bg-amber-950 ${focusRing}`}
-                            >
-                              <Send className="h-3 w-3" />
-                              {o.rejectReason ? 'Gửi lại' : 'Nghiệm thu'}
-                            </button>
-                          </>
+                          <button
+                            onClick={() => handleOpenInspectionModal(o)}
+                            className={`inline-flex items-center gap-1 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-amber-950 active:bg-amber-950 ${focusRing}`}
+                          >
+                            <Send className="h-3 w-3" />
+                            {o.rejectReason ? 'Gửi lại' : 'Nghiệm thu'}
+                          </button>
                         )}
                       </div>
                     </td>
@@ -821,20 +746,6 @@ export const LeaderOrdersPage = () => {
                     <span className="text-stone-500">Ngày giao mong muốn:</span>
                     <p className="font-semibold text-stone-900">
                       {selectedOrder.expectedDate ? selectedOrder.expectedDate.split('T')[0] : '---'}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-stone-500">Tiến độ nội bộ:</span>
-                    <p className="mt-0.5">
-                      {selectedOrder.isProductionCompleted ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                          <CheckCircle2 className="h-3 w-3" /> Đã hoàn thành
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                          <Clock className="h-3 w-3" /> Đang làm
-                        </span>
-                      )}
                     </p>
                   </div>
                   <div className="col-span-2 md:col-span-4">
@@ -1009,128 +920,17 @@ export const LeaderOrdersPage = () => {
                 )}
 
                 {selectedOrder.status === 'IN_PRODUCTION' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => { setDetailModalOpen(false); handleOpenProgressModal(selectedOrder); }}
-                      className={`rounded-lg border border-stone-300 bg-white px-4 py-2 font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 active:bg-stone-100 ${focusRing}`}
-                    >
-                      {selectedOrder.isProductionCompleted ? '✅ Cập nhật tiến độ' : '📋 Cập nhật tiến độ'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setDetailModalOpen(false); handleOpenInspectionModal(selectedOrder); }}
-                      className={`inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-5 py-2 font-bold text-white shadow-2xs transition hover:bg-amber-950 active:bg-amber-950 ${focusRing}`}
-                    >
-                      <Send className="h-4 w-4" />
-                      {selectedOrder.rejectReason ? 'Gửi lại nghiệm thu' : 'Gửi Chủ xưởng nghiệm thu'}
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => { setDetailModalOpen(false); handleOpenInspectionModal(selectedOrder); }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-5 py-2 font-bold text-white shadow-2xs transition hover:bg-amber-950 active:bg-amber-950 ${focusRing}`}
+                  >
+                    <Send className="h-4 w-4" />
+                    {selectedOrder.rejectReason ? 'Gửi lại nghiệm thu' : 'Gửi Chủ xưởng nghiệm thu'}
+                  </button>
                 )}
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL CẬP NHẬT TIẾN ĐỘ ── */}
-      {progressModalOpen && selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100 mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="rounded-xl bg-amber-100 p-2 text-amber-900">
-                  <RefreshCw className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-stone-900">
-                    Cập nhật tiến độ gia công #{selectedOrder.orderCode}
-                  </h3>
-                  <p className="text-xs text-stone-500 mt-0.5">
-                    Đánh dấu hoàn tất chế tác gỗ hoặc cập nhật ghi chú xưởng
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setProgressModalOpen(false)}
-                className={`rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 transition ${focusRing}`}
-                aria-label="Đóng"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleUpdateProgressSubmit} className="space-y-4 text-xs">
-              {/* Toggle Hoàn thành / Chưa hoàn thành */}
-              <div>
-                <label className="block font-semibold text-stone-700 mb-2">
-                  Trạng thái gia công:
-                </label>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setProgressIsCompleted(false)}
-                    className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 font-semibold transition ${!progressIsCompleted
-                        ? 'border-amber-800 bg-amber-50 text-amber-900 shadow-2xs'
-                        : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
-                      } ${focusRing}`}
-                  >
-                    <Square className={`h-4 w-4 ${!progressIsCompleted ? 'text-amber-800' : 'text-stone-400'}`} />
-                    Chưa hoàn thành
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProgressIsCompleted(true)}
-                    className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 font-semibold transition ${progressIsCompleted
-                        ? 'border-emerald-700 bg-emerald-50 text-emerald-900 shadow-2xs'
-                        : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
-                      } ${focusRing}`}
-                  >
-                    <CheckSquare className={`h-4 w-4 ${progressIsCompleted ? 'text-emerald-700' : 'text-stone-400'}`} />
-                    Hoàn thành
-                  </button>
-                </div>
-              </div>
-
-              {/* Ghi chú tùy chọn */}
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">
-                  Ghi chú thêm (tùy chọn):
-                </label>
-                <textarea
-                  rows="3"
-                  value={progressNote}
-                  onChange={(e) => setProgressNote(e.target.value)}
-                  placeholder={
-                    progressIsCompleted
-                      ? 'VD: Đã hoàn thiện sơn PU 3 lớp, lắp phụ kiện đầy đủ.'
-                      : 'VD: Đang chà nhám, dự kiến xong sơn lót ngày mai.'
-                  }
-                  className={`w-full rounded-lg border border-stone-200 p-2.5 text-xs text-stone-900 placeholder-stone-400 transition focus:border-amber-800 focus:outline-none focus:ring-1 focus:ring-amber-800 ${focusRing}`}
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-stone-100">
-                <button
-                  type="button"
-                  onClick={() => setProgressModalOpen(false)}
-                  className={`rounded-lg border border-stone-200 bg-white px-4 py-2 font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 active:bg-stone-100 ${focusRing}`}
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className={`rounded-lg px-5 py-2 font-bold text-white shadow-2xs transition disabled:opacity-50 ${progressIsCompleted
-                      ? 'bg-emerald-800 hover:bg-emerald-900 active:bg-emerald-900'
-                      : 'bg-amber-900 hover:bg-amber-950 active:bg-amber-950'
-                    } ${focusRing}`}
-                >
-                  {actionLoading ? 'Đang lưu...' : progressIsCompleted ? '✅ Xác nhận hoàn thành' : '📋 Lưu tiến độ'}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

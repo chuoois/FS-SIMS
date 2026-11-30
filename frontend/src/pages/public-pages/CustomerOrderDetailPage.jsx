@@ -333,6 +333,14 @@ export const CustomerOrderDetailPage = () => {
                           : '—'}
                       </dd>
                     </div>
+                    {order.totalAmount != null && (
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-stone-600">Tổng giá sản phẩm</dt>
+                        <dd className="text-right font-medium text-stone-900">
+                          {formatVnd(order.totalAmount)}
+                        </dd>
+                      </div>
+                    )}
                     <div className="flex justify-between gap-4 border-t border-stone-200 pt-3">
                       <dt className="font-bold text-stone-900">Giá chốt chính thức</dt>
                       <dd className="font-bold text-stone-900">
