@@ -14,14 +14,7 @@ import {
 import { getMyOrderById, getMyOrderRequestById } from '../../services/customerOrderService';
 import { CustomerOrderStatusBadge, OrderRequestStatusBadge } from '../../components/common/StatusBadge';
 import { formatVND, formatDateVN, formatOrderDisplayNote } from '../../utils/formatters';
-import {
-  formatDate,
-  formatVnd,
-  getProgress,
-  statusClasses,
-  statusHints,
-  statusNames,
-} from '../../constants/orderStatus';
+import { getProgress, statusHints } from '../../utils/orderProgress';
 
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900';
@@ -214,7 +207,7 @@ export const CustomerOrderDetailPage = () => {
                 <CustomerOrderStatusBadge status={order.status} size="lg" />
               )}
               <span className="text-xs text-stone-300">
-                {isRequest ? 'Gửi ngày' : 'Đặt ngày'} {formatDate(order.createdAt)}
+                {isRequest ? 'Gửi ngày' : 'Đặt ngày'} {formatDateVN(order.createdAt)}
               </span>
               <CopyCodeButton code={code} />
             </div>
@@ -289,7 +282,7 @@ export const CustomerOrderDetailPage = () => {
                           )}
                           {item.unitPrice != null && (
                             <p className="mt-2 text-xs text-stone-500">
-                              {formatVnd(item.unitPrice)} × {item.quantity}
+                              {formatVND(item.unitPrice)} × {item.quantity}
                             </p>
                           )}
                         </li>
@@ -319,7 +312,7 @@ export const CustomerOrderDetailPage = () => {
                     <InfoRow icon={UserRound} label="Người liên hệ" value={order.contactName} />
                     <InfoRow icon={Phone} label="Số điện thoại" value={order.contactPhone} />
                     <InfoRow icon={MapPin} label="Địa chỉ giao hàng" value={order.deliveryAddress} />
-                    <InfoRow icon={CalendarDays} label="Ngày có thể nhận" value={formatDate(order.expectedDate)} />
+                    <InfoRow icon={CalendarDays} label="Ngày có thể nhận" value={formatDateVN(order.expectedDate)} />
                   </dl>
                 </Card>
 
@@ -329,7 +322,7 @@ export const CustomerOrderDetailPage = () => {
                       <dt className="text-stone-600">Ngân sách dự kiến</dt>
                       <dd className="text-right font-medium text-stone-900">
                         {order.budgetMin != null
-                          ? `${formatVnd(order.budgetMin)}${order.budgetMax != null ? ` – ${formatVnd(order.budgetMax)}` : ''}`
+                          ? `${formatVND(order.budgetMin)}${order.budgetMax != null ? ` – ${formatVND(order.budgetMax)}` : ''}`
                           : '—'}
                       </dd>
                     </div>
@@ -337,14 +330,14 @@ export const CustomerOrderDetailPage = () => {
                       <div className="flex justify-between gap-4">
                         <dt className="text-stone-600">Tổng giá sản phẩm</dt>
                         <dd className="text-right font-medium text-stone-900">
-                          {formatVnd(order.totalAmount)}
+                          {formatVND(order.totalAmount)}
                         </dd>
                       </div>
                     )}
                     <div className="flex justify-between gap-4 border-t border-stone-200 pt-3">
                       <dt className="font-bold text-stone-900">Giá chốt chính thức</dt>
                       <dd className="font-bold text-stone-900">
-                        {order.quotedPrice != null ? formatVnd(order.quotedPrice) : 'Chưa có'}
+                        {order.quotedPrice != null ? formatVND(order.quotedPrice) : 'Chưa có'}
                       </dd>
                     </div>
                   </dl>
@@ -390,14 +383,14 @@ export const CustomerOrderDetailPage = () => {
                             <p className="mt-1 text-xs leading-5 text-stone-600">{item.description}</p>
                           )}
                           <p className="mt-2 text-xs text-stone-500">
-                            {formatVnd(item.unitPrice)} × {item.quantity}
+                            {formatVND(item.unitPrice)} × {item.quantity}
                           </p>
                           <p className="mt-2 text-sm font-bold text-stone-900 sm:hidden">
-                            {formatVnd(item.totalPrice)}
+                            {formatVND(item.totalPrice)}
                           </p>
                         </div>
                         <p className="hidden text-right text-sm font-bold text-stone-900 sm:block">
-                          {formatVnd(item.totalPrice)}
+                          {formatVND(item.totalPrice)}
                         </p>
                       </li>
                     ))}
@@ -417,7 +410,7 @@ export const CustomerOrderDetailPage = () => {
                       label="Địa chỉ giao hàng"
                       value={order.deliveryAddress || 'Nhận tại cửa hàng'}
                     />
-                    <InfoRow icon={CalendarDays} label="Dự kiến giao" value={formatDate(order.expectedDate)} />
+                    <InfoRow icon={CalendarDays} label="Dự kiến giao" value={formatDateVN(order.expectedDate)} />
                   </dl>
                 </Card>
 
@@ -426,15 +419,15 @@ export const CustomerOrderDetailPage = () => {
                   <dl className="mt-4 grid gap-3 text-sm">
                     <div className="flex justify-between gap-4">
                       <dt className="text-stone-600">Tổng giá trị</dt>
-                      <dd className="font-semibold text-stone-900">{formatVnd(order.totalAmount)}</dd>
+                      <dd className="font-semibold text-stone-900">{formatVND(order.totalAmount)}</dd>
                     </div>
                     <div className="flex justify-between gap-4">
                       <dt className="text-stone-600">Đã thanh toán</dt>
-                      <dd className="font-semibold text-emerald-700">{formatVnd(order.paidAmount)}</dd>
+                      <dd className="font-semibold text-emerald-700">{formatVND(order.paidAmount)}</dd>
                     </div>
                     <div className="flex justify-between gap-4 border-t border-stone-200 pt-3">
                       <dt className="font-bold text-stone-900">Còn lại</dt>
-                      <dd className="text-base font-bold text-orange-700">{formatVnd(order.remainingAmount)}</dd>
+                      <dd className="text-base font-bold text-orange-700">{formatVND(order.remainingAmount)}</dd>
                     </div>
                   </dl>
                   {order.contractCode && (

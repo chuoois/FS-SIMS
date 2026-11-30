@@ -542,8 +542,11 @@ export const CartPage = () => {
                   <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] text-stone-900">
                     Thông tin để nhân viên liên hệ
                   </h3>
+                  <p className="text-xs text-stone-600">
+                    <span className="text-[var(--color-danger)]">(*)</span> là bắt buộc
+                  </p>
                   <label className="grid gap-1.5 text-[12px] font-medium text-stone-700">
-                    Họ và tên (Bắt buộc)
+                    Họ và tên <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
                     <input
                       required
                       maxLength={150}
@@ -555,7 +558,7 @@ export const CartPage = () => {
                     />
                   </label>
                   <label className="grid gap-1.5 text-[12px] font-medium text-stone-700">
-                    Số điện thoại (Bắt buộc)
+                    Số điện thoại <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
                     <input
                       required
                       type="tel"
@@ -568,7 +571,7 @@ export const CartPage = () => {
                     />
                   </label>
                   <label className="grid gap-1.5 text-[12px] font-medium text-stone-700">
-                    Địa chỉ giao hàng (Bắt buộc)
+                    Địa chỉ giao hàng <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
                     <input
                       required
                       maxLength={255}
