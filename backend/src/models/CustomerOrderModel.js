@@ -4,6 +4,7 @@ const { CustomerOrderItem } = require('./CustomerOrderItemModel');
 const { Contract } = require('./ContractModel');
 const { ContractItem } = require('./ContractItemModel');
 const { Product } = require('./ProductModel');
+const { ProductSetItem } = require('./ProductSetItemModel');
 const { ProductCategory } = require('./ProductCategoryModel');
 const { ProductRoom } = require('./ProductRoomModel');
 const { ProductMaterial } = require('./ProductMaterialModel');
@@ -280,17 +281,69 @@ async function createOrderFromContract(contractId, { assignedTo, createBy } = {}
   }
 }
 
+function buildOrderItemProductInclude({ extraAttributes = [], required = undefined } = {}) {
+  const attributes = ['product_id', 'product_code', 'product_name', 'product_type', ...extraAttributes];
+  const nestedIncludes = [];
+
+  if (Product.associations?.setItems && typeof ProductSetItem === 'function') {
+    const itemProdIncludes = [];
+    if (Product.associations?.material) {
+      itemProdIncludes.push({
+        model: ProductMaterial,
+        as: 'material',
+        attributes: ['material_name'],
+        required: false,
+      });
+    }
+    if (Product.associations?.color) {
+      itemProdIncludes.push({
+        model: ProductColor,
+        as: 'color',
+        attributes: ['color_name', 'hex_value'],
+        required: false,
+      });
+    }
+
+    nestedIncludes.push({
+      model: ProductSetItem,
+      as: 'setItems',
+      required: false,
+      include: [
+        {
+          model: Product,
+          as: 'itemProduct',
+          attributes: [
+            'product_id',
+            'product_code',
+            'product_name',
+            'description',
+            'length_cm',
+            'width_cm',
+            'height_cm',
+            'image_url',
+          ],
+          ...(itemProdIncludes.length > 0 ? { include: itemProdIncludes } : {}),
+        },
+      ],
+    });
+  }
+
+  return {
+    model: Product,
+    as: 'product',
+    attributes,
+    ...(required !== undefined ? { required } : {}),
+    ...(nestedIncludes.length > 0 ? { include: nestedIncludes } : {}),
+  };
+}
+
 /**
  * Tìm đơn hàng theo ID
  */
 async function findOrderById(orderId) {
   const itemInclude = [];
   if (CustomerOrderItem.associations?.product) {
-    itemInclude.push({
-      model: Product,
-      as: 'product',
-      attributes: ['product_id', 'product_code', 'product_name', 'price', 'image_url'],
-    });
+    itemInclude.push(buildOrderItemProductInclude({ extraAttributes: ['price', 'image_url'] }));
   }
   if (CustomerOrderItem.associations?.category) {
     itemInclude.push({ model: ProductCategory, as: 'category', attributes: ['category_id', 'category_name'] });
@@ -1002,46 +1055,88 @@ async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) 
   if (note && String(note).trim()) {
     noteParts.push(`[Gửi nghiệm thu]: ${String(note).trim()}`);
   }
-  if (images && images.length > 0) {
-    const imgList = (Array.isArray(images) ? images : [images])
-      .map((img) => (typeof img === 'string' ? img : (img?.imageUrl || img?.image_url || img?.url || '')))
-      .map((url) => String(url).trim())
-      .filter(Boolean);
-    if (imgList.some((url) => url.startsWith('data:') || url.length > 500)) {
+  const rawImages = Array.isArray(images) ? images : (images ? [images] : []);
+  const normalizedImgEntries = rawImages
+    .map((img) => {
+      if (typeof img === 'string') {
+        return { imageUrl: img.trim(), orderItemId: null };
+      }
+      const rawUrl = img?.imageUrl || img?.image_url || img?.url || '';
+      const rawItemId = img?.orderItemId ?? img?.order_item_id ?? null;
+      const parsedItemId =
+        rawItemId !== null && rawItemId !== undefined && rawItemId !== ''
+          ? Number(rawItemId)
+          : null;
+      return {
+        imageUrl: String(rawUrl).trim(),
+        orderItemId: Number.isInteger(parsedItemId) && parsedItemId > 0 ? parsedItemId : null,
+      };
+    })
+    .filter((entry) => entry.imageUrl);
+
+  if (normalizedImgEntries.length > 0) {
+    if (
+      normalizedImgEntries.some(
+        (entry) => entry.imageUrl.startsWith('data:') || entry.imageUrl.length > 500
+      )
+    ) {
       const err = new Error('Ảnh nghiệm thu phải là đường dẫn URL hợp lệ (tối đa 500 ký tự).');
       err.statusCode = 400;
       throw err;
     }
-    if (imgList.length > 0) {
-      let savedToImageTable = false;
-      // 1. Lưu vào bảng CustomerOrderImage (tránh ghi URL ảnh vào cột note của đơn hàng)
+
+    let validOrderItemIds = null;
+    if (
+      normalizedImgEntries.some((entry) => entry.orderItemId !== null) &&
+      typeof CustomerOrderItem === 'function' &&
+      typeof CustomerOrderItem.findAll === 'function'
+    ) {
       try {
-        if (typeof CustomerOrderImage === 'function') {
-          // Xóa ảnh nghiệm thu cũ của lần nộp trước (nếu là nộp lại) để tránh trùng lặp
-          await CustomerOrderImage.destroy({
-            where: {
-              order_id: orderId,
-              image_type: 'INSPECTION',
-            },
-          });
-          const imageRecords = imgList.map((url, idx) => ({
+        const orderItems = await CustomerOrderItem.findAll({
+          where: { order_id: orderId },
+          attributes: ['order_item_id'],
+        });
+        validOrderItemIds = new Set(orderItems.map((oi) => Number(oi.order_item_id)));
+      } catch {
+        validOrderItemIds = null;
+      }
+    }
+
+    let savedToImageTable = false;
+    // 1. Lưu vào bảng CustomerOrderImage (gắn theo từng order_item_id nếu có)
+    try {
+      if (typeof CustomerOrderImage === 'function') {
+        // Xóa ảnh nghiệm thu cũ của lần nộp trước (nếu là nộp lại) để tránh trùng lặp
+        await CustomerOrderImage.destroy({
+          where: {
             order_id: orderId,
-            image_url: url,
+            image_type: 'INSPECTION',
+          },
+        });
+        const imageRecords = normalizedImgEntries.map((entry, idx) => {
+          const safeOrderItemId =
+            entry.orderItemId && (!validOrderItemIds || validOrderItemIds.has(entry.orderItemId))
+              ? entry.orderItemId
+              : null;
+          return {
+            order_id: orderId,
+            order_item_id: safeOrderItemId,
+            image_url: entry.imageUrl,
             image_type: 'INSPECTION',
             sort_order: idx,
             createby: String(leaderId),
-          }));
-          await CustomerOrderImage.bulkCreate(imageRecords);
-          savedToImageTable = true;
-        }
-      } catch (imgErr) {
-        console.warn('[CustomerOrderModel.leaderSubmitInspection] Không thể lưu CustomerOrderImage:', imgErr.message);
+          };
+        });
+        await CustomerOrderImage.bulkCreate(imageRecords);
+        savedToImageTable = true;
       }
+    } catch (imgErr) {
+      console.warn('[CustomerOrderModel.leaderSubmitInspection] Không thể lưu CustomerOrderImage:', imgErr.message);
+    }
 
-      // 2. Chỉ fallback vào note nếu không lưu được vào bảng CustomerOrderImage
-      if (!savedToImageTable) {
-        noteParts.push(`[Ảnh nghiệm thu]: ${imgList.join(', ')}`);
-      }
+    // 2. Chỉ fallback vào note nếu không lưu được vào bảng CustomerOrderImage
+    if (!savedToImageTable) {
+      noteParts.push(`[Ảnh nghiệm thu]: ${normalizedImgEntries.map((e) => e.imageUrl).join(', ')}`);
     }
   }
 
@@ -1257,7 +1352,7 @@ async function getOrdersForLeader(leaderId, { search, search_by, order_code, cus
         model: CustomerOrderItem,
         as: 'items',
         include: [
-          { model: Product, as: 'product', attributes: ['product_id', 'product_code', 'product_name'], required: false },
+          buildOrderItemProductInclude({ extraAttributes: ['image_url'], required: false }),
           { model: ProductCategory, as: 'category', attributes: ['category_id', 'category_name'], required: false },
           { model: ProductRoom, as: 'room', attributes: ['room_id', 'room_name'], required: false },
           { model: ProductMaterial, as: 'material', attributes: ['material_id', 'material_name'], required: false },
