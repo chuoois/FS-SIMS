@@ -179,9 +179,29 @@ describe('ManageCustomerRequestsPage Component', () => {
     });
   });
 
-  it('filters by CANCELLED status tab and hides cancel button for terminal statuses', async () => {
-    const requestsWithTerminal = [
+  it('filters by CANCELLED status tab and only shows cancel button for newly sent DESIGNING requests', async () => {
+    const requestsWithOtherStatuses = [
       ...mockRequests,
+      {
+        requestId: 505,
+        requestCode: 'REQ-WOOD-202611-005',
+        customerName: 'Nguyễn Minh Đức',
+        customerPhone: '0909333444',
+        orderType: 'CUSTOM',
+        status: 'CONFIRMED',
+        createdAt: '2026-11-24T09:30:00Z',
+        items: [],
+      },
+      {
+        requestId: 506,
+        requestCode: 'REQ-WOOD-202611-006',
+        customerName: 'Vũ Thu Hà',
+        customerPhone: '0909555666',
+        orderType: 'CUSTOM',
+        status: 'DRAFT',
+        createdAt: '2026-11-24T09:45:00Z',
+        items: [],
+      },
       {
         requestId: 503,
         requestCode: 'REQ-WOOD-202611-003',
@@ -205,11 +225,11 @@ describe('ManageCustomerRequestsPage Component', () => {
       },
     ];
     saleOrderService.getRequests.mockResolvedValue({
-      data: requestsWithTerminal,
+      data: requestsWithOtherStatuses,
       pagination: {
         currentPage: 1,
         totalPages: 1,
-        totalItems: 4,
+        totalItems: 6,
         itemsPerPage: 10,
       },
     });
@@ -220,14 +240,20 @@ describe('ManageCustomerRequestsPage Component', () => {
     await waitFor(() => {
       expect(screen.getByText('REQ-WOOD-202611-003')).toBeInTheDocument();
       expect(screen.getByText('REQ-WOOD-202611-004')).toBeInTheDocument();
+      expect(screen.getByText('REQ-WOOD-202611-005')).toBeInTheDocument();
+      expect(screen.getByText('REQ-WOOD-202611-006')).toBeInTheDocument();
     });
 
-    // Only 501 (DESIGNING) and 502 (DESIGNED) have "Hủy" button; 503 (CANCELLED) and 504 (CONVERTED) do not
+    // Only 501 (DESIGNING) has "Hủy" button; DESIGNED (502), CONFIRMED (505), DRAFT (506), CANCELLED (503), CONVERTED (504) do not
     const cancelButtons = screen.getAllByRole('button', { name: 'Hủy' });
-    expect(cancelButtons).toHaveLength(2);
+    expect(cancelButtons).toHaveLength(1);
 
-    const cancelledRow = screen.getByText('REQ-WOOD-202611-003').closest('tr');
-    expect(within(cancelledRow).queryByRole('button', { name: 'Hủy' })).not.toBeInTheDocument();
+    ['REQ-WOOD-202611-002', 'REQ-WOOD-202611-003', 'REQ-WOOD-202611-004', 'REQ-WOOD-202611-005', 'REQ-WOOD-202611-006'].forEach(
+      (code) => {
+        const row = screen.getByText(code).closest('tr');
+        expect(within(row).queryByRole('button', { name: 'Hủy' })).not.toBeInTheDocument();
+      }
+    );
 
     const cancelledTab = screen.getByRole('button', { name: /Đã hủy/i });
     await user.click(cancelledTab);

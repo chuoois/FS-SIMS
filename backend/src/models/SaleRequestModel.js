@@ -778,6 +778,7 @@ async function updateSalesOrderRequest(requestId, {
 }
 
 async function cancelOrderRequest(requestId, { reason, cancelledBy } = {}) {
+  const { evaluateCancelRequestEligibility } = require('../utils/saleOrderValidator');
   const transaction = await sequelize.transaction();
   try {
     const request = await OrderRequest.findByPk(requestId, {
@@ -792,22 +793,6 @@ async function cancelOrderRequest(requestId, { reason, cancelledBy } = {}) {
       throw err;
     }
 
-    if (request.status === 'CANCELLED') {
-      const err = new Error('Yêu cầu này đã được hủy trước đó.');
-      err.statusCode = 409;
-      throw err;
-    }
-    if (request.status === 'REJECTED') {
-      const err = new Error('Không thể hủy yêu cầu đã bị từ chối.');
-      err.statusCode = 409;
-      throw err;
-    }
-    if (request.status === 'CONVERTED') {
-      const err = new Error('Không thể hủy yêu cầu đã chuyển thành hợp đồng đã ký hoặc đơn hàng.');
-      err.statusCode = 409;
-      throw err;
-    }
-
     const linkedContract = await Contract.findOne({
       where: { request_id: requestId },
       include: [{ model: ContractItem, as: 'items' }],
@@ -815,42 +800,27 @@ async function cancelOrderRequest(requestId, { reason, cancelledBy } = {}) {
       lock: transaction.LOCK.UPDATE,
     });
 
+    let hasLinkedOrder = false;
     if (linkedContract) {
-      if (linkedContract.status === 'SIGNED') {
-        const err = new Error('Không thể hủy yêu cầu vì hợp đồng liên kết đã được ký kết.');
-        err.statusCode = 409;
-        throw err;
-      }
-
       const CustomerOrderModel = sequelize.models?.CustomerOrder;
       if (CustomerOrderModel && typeof CustomerOrderModel.findOne === 'function') {
         const linkedOrder = await CustomerOrderModel.findOne({
           where: { contract_id: linkedContract.contract_id },
           transaction,
         });
-        if (linkedOrder) {
-          const err = new Error('Không thể hủy yêu cầu vì đã phát sinh đơn hàng liên kết.');
-          err.statusCode = 409;
-          throw err;
-        }
-      }
-
-      if (linkedContract.status === 'DRAFT') {
-        await linkedContract.update(
-          {
-            status: 'CANCELLED',
-            modifieby: cancelledBy || null,
-          },
-          { transaction }
-        );
+        hasLinkedOrder = Boolean(linkedOrder);
       }
     }
 
-    // Nhả lại số lượng giữ chỗ (hold_quantity) từ hợp đồng DRAFT (nếu có) hoặc từ các món của yêu cầu
-    const itemsToRelease =
-      linkedContract && Array.isArray(linkedContract.items) && linkedContract.items.length > 0
-        ? linkedContract.items
-        : request.items || [];
+    const eligibility = evaluateCancelRequestEligibility(request, linkedContract, { hasLinkedOrder });
+    if (!eligibility.canCancel) {
+      const err = new Error(eligibility.error);
+      err.statusCode = eligibility.statusCode || 409;
+      throw err;
+    }
+
+    // Nhả lại số lượng giữ chỗ (hold_quantity) từ các món của yêu cầu (nếu có)
+    const itemsToRelease = request.items || [];
 
     const releaseQtyByProduct = new Map();
     for (const item of itemsToRelease) {

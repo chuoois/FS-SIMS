@@ -178,6 +178,65 @@ function validateCreateOrderFromContractInput(contractId) {
   return { isValid: true, value: parsedId };
 }
 
+const OWNER_CANCELLABLE_REQUEST_STATUSES = ['DESIGNING', 'PENDING', 'REQUEST_CHANGE'];
+
+/**
+ * Kiểm tra điều kiện được phép hủy yêu cầu khách hàng (chỉ cho hủy khi Sales mới gửi sang, chưa chốt giá/lập hợp đồng)
+ */
+function evaluateCancelRequestEligibility(request, linkedContract = null, { hasLinkedOrder = false } = {}) {
+  if (!request) {
+    return { canCancel: false, statusCode: 404, error: 'Không tìm thấy yêu cầu khách hàng.' };
+  }
+  if (request.status === 'CANCELLED') {
+    return { canCancel: false, statusCode: 409, error: 'Yêu cầu này đã được hủy trước đó.' };
+  }
+  if (request.status === 'REJECTED') {
+    return { canCancel: false, statusCode: 409, error: 'Không thể hủy yêu cầu đã bị từ chối.' };
+  }
+  if (request.status === 'CONVERTED') {
+    return {
+      canCancel: false,
+      statusCode: 409,
+      error: 'Không thể hủy yêu cầu đã chuyển thành hợp đồng đã ký hoặc đơn hàng.',
+    };
+  }
+  if (linkedContract) {
+    if (linkedContract.status === 'SIGNED') {
+      return {
+        canCancel: false,
+        statusCode: 409,
+        error: 'Không thể hủy yêu cầu vì hợp đồng liên kết đã được ký kết.',
+      };
+    }
+    if (hasLinkedOrder) {
+      return {
+        canCancel: false,
+        statusCode: 409,
+        error: 'Không thể hủy yêu cầu vì đã phát sinh đơn hàng liên kết.',
+      };
+    }
+    if (linkedContract.status && linkedContract.status !== 'CANCELLED') {
+      return {
+        canCancel: false,
+        statusCode: 409,
+        error: 'Không thể hủy yêu cầu đã được tạo hợp đồng. Chỉ được hủy khi Sales mới gửi sang.',
+      };
+    }
+  }
+  if (
+    request.quoted_at ||
+    request.quotedAt ||
+    !OWNER_CANCELLABLE_REQUEST_STATUSES.includes(request.status)
+  ) {
+    return {
+      canCancel: false,
+      statusCode: 409,
+      error: 'Chỉ có thể hủy yêu cầu khi Sales mới gửi sang (chờ thiết kế), chưa chốt giá hoặc lập hợp đồng.',
+    };
+  }
+  return { canCancel: true, statusCode: 200, error: null };
+}
+
 /**
  * Validate dữ liệu đầu vào khi hủy yêu cầu khách hàng (Owner)
  */
@@ -973,6 +1032,8 @@ function toRequestDTO(raw) {
 }
 
 module.exports = {
+  OWNER_CANCELLABLE_REQUEST_STATUSES,
+  evaluateCancelRequestEligibility,
   validateCreateOfflineContractInput,
   validateSignContractInput,
   validateCreateOrderFromContractInput,
