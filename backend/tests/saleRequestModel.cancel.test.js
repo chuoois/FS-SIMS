@@ -137,46 +137,35 @@ describe('SaleRequestModel - cancelOrderRequest & CANCELLED guards', () => {
     expect(result).toBe(refreshedRecord);
   });
 
-  test('cancels a DRAFT request together with its unsigned DRAFT contract', async () => {
-    const mockProduct = {
-      product_id: 22,
-      hold_quantity: 1,
-      decrement: jest.fn().mockResolvedValue(),
-    };
-    const mockDraftContract = {
-      contract_id: 99,
-      status: 'DRAFT',
-      items: [{ product_id: 22, quantity: 3 }],
-      update: jest.fn().mockResolvedValue(),
-    };
-    const mockRequestRecord = {
-      request_id: 2,
-      status: 'DRAFT',
-      items: [{ product_id: 22, quantity: 1 }],
-      update: jest.fn().mockResolvedValue(),
-    };
+  test.each([
+    ['CANCELLED', 'Yêu cầu này đã được hủy trước đó.'],
+    ['REJECTED', 'Không thể hủy yêu cầu đã bị từ chối.'],
+    ['CONVERTED', 'Không thể hủy yêu cầu đã chuyển thành hợp đồng đã ký hoặc đơn hàng.'],
+    ['DESIGNED', 'Chỉ có thể hủy yêu cầu khi Sales mới gửi sang (chờ thiết kế), chưa chốt giá hoặc lập hợp đồng.'],
+    ['CONFIRMED', 'Chỉ có thể hủy yêu cầu khi Sales mới gửi sang (chờ thiết kế), chưa chốt giá hoặc lập hợp đồng.'],
+    ['DRAFT', 'Chỉ có thể hủy yêu cầu khi Sales mới gửi sang (chờ thiết kế), chưa chốt giá hoặc lập hợp đồng.'],
+    ['CONTRACT_CREATED', 'Chỉ có thể hủy yêu cầu khi Sales mới gửi sang (chờ thiết kế), chưa chốt giá hoặc lập hợp đồng.'],
+  ])('throws 409 and rolls back when request is already %s', async (status, message) => {
+    OrderRequest.findByPk.mockResolvedValueOnce({ request_id: 3, status, items: [] });
 
-    OrderRequest.findByPk
-      .mockResolvedValueOnce(mockRequestRecord)
-      .mockResolvedValueOnce({ request_id: 2, status: 'CANCELLED' });
-    Contract.findOne.mockResolvedValue(mockDraftContract);
-    Product.findByPk.mockResolvedValue(mockProduct);
-
-    await cancelOrderRequest(2, { cancelledBy: 'owner@fssims.com' });
-
-    expect(mockDraftContract.update).toHaveBeenCalledWith(
-      { status: 'CANCELLED', modifieby: 'owner@fssims.com' },
-      { transaction: mockTransaction }
-    );
-    expect(mockProduct.decrement).toHaveBeenCalledWith('hold_quantity', {
-      by: 1,
-      transaction: mockTransaction,
+    await expect(cancelOrderRequest(3)).rejects.toMatchObject({
+      statusCode: 409,
+      message,
     });
-    expect(mockRequestRecord.update).toHaveBeenCalledWith(
-      { status: 'CANCELLED', modifieby: 'owner@fssims.com' },
-      { transaction: mockTransaction }
-    );
-    expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+    expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
+    expect(mockTransaction.commit).not.toHaveBeenCalled();
+  });
+
+  test('throws 409 and rolls back when linked DRAFT contract already exists', async () => {
+    OrderRequest.findByPk.mockResolvedValueOnce({ request_id: 2, status: 'DESIGNING', items: [] });
+    Contract.findOne.mockResolvedValueOnce({ contract_id: 99, status: 'DRAFT', items: [] });
+
+    await expect(cancelOrderRequest(2, { cancelledBy: 'owner@fssims.com' })).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Không thể hủy yêu cầu đã được tạo hợp đồng. Chỉ được hủy khi Sales mới gửi sang.',
+    });
+    expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
+    expect(mockTransaction.commit).not.toHaveBeenCalled();
   });
 
   test('throws 404 and rolls back when request does not exist', async () => {
@@ -188,20 +177,6 @@ describe('SaleRequestModel - cancelOrderRequest & CANCELLED guards', () => {
     });
     expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
     expect(mockTransaction.commit).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    ['CANCELLED', 'Yêu cầu này đã được hủy trước đó.'],
-    ['REJECTED', 'Không thể hủy yêu cầu đã bị từ chối.'],
-    ['CONVERTED', 'Không thể hủy yêu cầu đã chuyển thành hợp đồng đã ký hoặc đơn hàng.'],
-  ])('throws 409 and rolls back when request is already %s', async (status, message) => {
-    OrderRequest.findByPk.mockResolvedValueOnce({ request_id: 3, status, items: [] });
-
-    await expect(cancelOrderRequest(3)).rejects.toMatchObject({
-      statusCode: 409,
-      message,
-    });
-    expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
   });
 
   test('throws 409 and rolls back when linked contract is SIGNED', async () => {
@@ -227,10 +202,10 @@ describe('SaleRequestModel - cancelOrderRequest & CANCELLED guards', () => {
     expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
   });
 
-  test('reviewOrderRequest delegates CANCEL action to cancelOrderRequest', async () => {
+  test('reviewOrderRequest delegates CANCEL action to cancelOrderRequest for newly sent requests', async () => {
     const mockRequestRecord = {
       request_id: 6,
-      status: 'DESIGNED',
+      status: 'DESIGNING',
       items: [],
       update: jest.fn().mockResolvedValue(),
     };

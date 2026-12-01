@@ -17,6 +17,16 @@ const formatVND = (amount) => {
   }).format(amount || 0);
 };
 
+const formatContractDate = (rawDate) => {
+  if (!rawDate) return null;
+  const parsed = new Date(rawDate);
+  if (Number.isNaN(parsed.getTime())) return String(rawDate);
+  const d = String(parsed.getDate()).padStart(2, '0');
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const y = parsed.getFullYear();
+  return `${d}/${m}/${y}`;
+};
+
 export const PrintContractModal = ({ isOpen, onClose, contract }) => {
   if (!isOpen || !contract) return null;
 
@@ -24,6 +34,8 @@ export const PrintContractModal = ({ isOpen, onClose, contract }) => {
   const day = String(createdDate.getDate()).padStart(2, '0');
   const month = String(createdDate.getMonth() + 1).padStart(2, '0');
   const year = createdDate.getFullYear();
+  const isCustomOrder = String(contract.contractType || '').toUpperCase() === 'CUSTOM';
+  const formattedDeliveryDate = formatContractDate(contract.deliveryDate);
 
   // In qua iframe độc lập: Đảm bảo 100% chỉ in duy nhất văn bản hợp đồng
   const handlePrint = () => {
@@ -88,9 +100,12 @@ export const PrintContractModal = ({ isOpen, onClose, contract }) => {
             table.data-table th { background-color: #f2f2f2; font-weight: bold; }
             table.layout-table { width: 100%; border-collapse: collapse; border: none; margin-bottom: 12px; font-family: 'Times New Roman', Times, serif; }
             table.layout-table td { border: none; padding: 0; vertical-align: top; }
-            table.signature-table { width: 100%; border-collapse: collapse; border: none; margin-top: 25px; margin-bottom: 10px; font-family: 'Times New Roman', Times, serif; }
+            table.signature-table { width: 100%; border-collapse: collapse; border: none; margin-top: 22px; margin-bottom: 10px; font-family: 'Times New Roman', Times, serif; }
             table.signature-table td { border: none; padding: 0 10px; text-align: center; vertical-align: top; width: 50%; }
             .sign-space { height: 90px; min-height: 90px; }
+            .clause-block { break-inside: avoid; page-break-inside: avoid; margin-bottom: 10px; }
+            .clause-block p { margin: 2px 0; text-align: justify; }
+            .signature-section { break-inside: avoid; page-break-inside: avoid; }
           </style>
         </head>
         <body>
@@ -112,16 +127,23 @@ export const PrintContractModal = ({ isOpen, onClose, contract }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm print:hidden">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="print-contract-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm print:hidden"
+    >
       <div className="relative my-8 w-full max-w-4xl rounded-2xl bg-white shadow-2xl">
         {/* Header điều khiển màn hình */}
-        <div className="flex items-center justify-between border-b border-stone-200 bg-stone-900 px-6 py-4 text-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 bg-stone-900 px-6 py-4 text-white">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-500/20 text-amber-400">
               <Printer className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold">Xem Trước & In Hợp Đồng Bản Giấy (A4)</h3>
+              <h3 id="print-contract-modal-title" className="text-base font-bold">
+                Xem Trước & In Hợp Đồng Bản Giấy (A4)
+              </h3>
               <p className="text-xs text-stone-400">
                 Chỉ in duy nhất tờ hợp đồng A4 — Bên A và Bên B chia 2 cột có chỗ ký tay bút mực
               </p>
@@ -131,7 +153,7 @@ export const PrintContractModal = ({ isOpen, onClose, contract }) => {
             <button
               type="button"
               onClick={handlePrint}
-              className="flex items-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-xs font-bold text-white shadow transition hover:bg-amber-800"
+              className="flex items-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-xs font-bold text-white shadow transition hover:bg-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             >
               <Printer className="h-4 w-4" />
               In hợp đồng / Lưu file PDF
@@ -139,7 +161,8 @@ export const PrintContractModal = ({ isOpen, onClose, contract }) => {
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-2 text-stone-400 hover:bg-stone-800 hover:text-white"
+              aria-label="Đóng bản xem trước hợp đồng"
+              className="rounded-lg p-2 text-stone-400 hover:bg-stone-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <X className="h-5 w-5" />
             </button>
@@ -169,18 +192,28 @@ export const PrintContractModal = ({ isOpen, onClose, contract }) => {
               </p>
               <div className="divider mx-auto my-1.5 w-32 border-b border-stone-800"></div>
               <p className="mt-1 text-xs italic text-stone-600">
-                TP. Hồ Chí Minh, ngày {day} tháng {month} năm {year}
+                Hà Nội, ngày {day} tháng {month} năm {year}
               </p>
             </div>
 
             {/* Tiêu đề Hợp đồng */}
             <div className="my-5 text-center">
               <h1 className="text-xl font-bold uppercase text-stone-950" style={{ letterSpacing: '0px' }}>
-                HỢP ĐỒNG MUA BÁN NỘI THẤT
+                {isCustomOrder ? 'HỢP ĐỒNG GIA CÔNG & MUA BÁN NỘI THẤT' : 'HỢP ĐỒNG MUA BÁN NỘI THẤT'}
               </h1>
               <p className="mt-1 text-xs font-bold text-stone-800">
                 Số: <span className="font-mono">{contract.contractCode}</span>
               </p>
+              <p className="mt-0.5 text-[11px] italic text-stone-600" style={{ fontSize: '11px', fontStyle: 'italic' }}>
+                ({isCustomOrder ? 'Đơn hàng đặt đóng theo thiết kế riêng' : 'Đơn hàng mua sắm nội thất tiêu chuẩn'})
+              </p>
+            </div>
+
+            {/* Căn cứ pháp lý */}
+            <div className="mb-3 text-[11px] italic text-stone-700 leading-relaxed" style={{ fontSize: '11.5px', fontStyle: 'italic', marginBottom: '10px' }}>
+              <p style={{ margin: '1px 0' }}>- Căn cứ Bộ luật Dân sự nước Cộng hòa Xã hội Chủ nghĩa Việt Nam năm 2015;</p>
+              <p style={{ margin: '1px 0' }}>- Căn cứ Luật Thương mại năm 2005 và các văn bản quy phạm pháp luật liên quan;</p>
+              <p style={{ margin: '1px 0' }}>- Căn cứ nhu cầu mua sắm của Bên Mua và khả năng cung ứng của Bên Bán, hai bên thống nhất ký kết hợp đồng với các điều khoản sau:</p>
             </div>
 
             {/* Thông tin Hai Bên Mua & Bán (Chia 2 cột song song bằng Table) */}
@@ -192,10 +225,10 @@ export const PrintContractModal = ({ isOpen, onClose, contract }) => {
                       <p className="font-bold uppercase text-stone-950 mb-1" style={{ fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '4px' }}>
                         BÊN BÁN (BÊN A)
                       </p>
-                      <p style={{ margin: '2px 0' }}>Đơn vị: <strong>Xưởng Sản Xuất Nội Thất Góc Nhà</strong></p>
-                      <p style={{ margin: '2px 0' }}>Địa chỉ: 12 Nguyễn Huệ, P. Bến Nghé, Quận 1, TP.HCM</p>
+                      <p style={{ margin: '2px 0' }}>Đơn vị: <strong>Cửa Hàng Nội Thất Mỹ Nghệ FS-SIMPS</strong></p>
+                      <p style={{ margin: '2px 0' }}>Địa chỉ: Chợ Bương, xã Cấn Hữu, huyện Quốc Oai, TP. Hà Nội</p>
                       <p style={{ margin: '2px 0' }}>Hotline: 0900 000 001 — Email: contact@gocnha.vn</p>
-                      <p style={{ margin: '2px 0' }}>Đại diện: <strong>{contract.signerName || 'Nhân viên kinh doanh'}</strong></p>
+                      <p style={{ margin: '2px 0' }}>Đại diện: <strong>{contract.signerName || 'Nhân viên bán hàng'}</strong></p>
                     </div>
                   </td>
 
@@ -285,29 +318,135 @@ export const PrintContractModal = ({ isOpen, onClose, contract }) => {
                   </tr>
                 </tbody>
               </table>
+              <p className="mt-1.5 text-[11px] italic text-stone-600" style={{ fontSize: '11px', fontStyle: 'italic', color: '#555', marginTop: '6px' }}>
+                * Ghi chú quy cách: Kích thước đồ gỗ thủ công có dung sai kỹ thuật cho phép ±2–5mm; vân gỗ và sắc độ hoàn thiện có độ biến thiên tự nhiên theo từng lô phôi gỗ. Giá trị trên đã bao gồm công lắp đặt hoàn thiện tiêu chuẩn tại địa điểm bàn giao (nếu có).
+              </p>
             </div>
 
-            {/* ĐIỀU 2: GIAO NHẬN & BẢO HÀNH */}
-            <div className="mb-4 leading-relaxed">
+            {/* ĐIỀU 2: PHƯƠNG THỨC VÀ TIẾN ĐỘ THANH TOÁN */}
+            <div className="clause-block mb-3.5 leading-relaxed">
               <p className="font-bold uppercase text-stone-900 mb-1" style={{ fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '4px' }}>
-                ĐIỀU 2: THỜI GIAN GIAO NHẬN VÀ BẢO HÀNH
+                ĐIỀU 2: PHƯƠNG THỨC VÀ TIẾN ĐỘ THANH TOÁN
               </p>
-              <p style={{ margin: '2px 0' }}>- <strong>Ngày giao dự kiến:</strong> {contract.deliveryDate ? `Ngày ${contract.deliveryDate}` : 'Theo thỏa thuận khi hoàn thiện đơn hàng'}.</p>
-              <p style={{ margin: '2px 0' }}>- <strong>Địa điểm bàn giao:</strong> {contract.customerAddress || 'Tại quầy / showroom cửa hàng Góc Nhà'}.</p>
-              <p style={{ margin: '2px 0' }}>- <strong>Cam kết chất lượng:</strong> Sản phẩm mới 100%, bảo hành kỹ thuật 12 tháng tại Xưởng Nội Thất Góc Nhà.</p>
-              <p style={{ margin: '2px 0' }}>- <strong>Nghĩa vụ Bên B:</strong> Kiểm tra kỹ sản phẩm trước khi nhận bàn giao và thanh toán đủ số tiền còn lại.</p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Đợt 1 (Tiền đặt cọc):</strong> Ngay sau khi ký kết hợp đồng này, Bên B thanh toán cho Bên A số tiền đặt cọc là <strong>{formatVND(contract.depositAmount)}</strong> để xác nhận đơn hàng và giữ hàng / triển khai sản xuất.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Đợt 2 (Tất toán bàn giao):</strong> Số tiền còn lại <strong>{formatVND(contract.remainingAmount)}</strong> sẽ được Bên B thanh toán đủ cho Bên A ngay khi hai bên kiểm tra, nghiệm thu xong sản phẩm tại địa điểm bàn giao.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Hình thức thanh toán:</strong> Thanh toán bằng tiền mặt tại quầy/khi nhận hàng (có phiếu thu hợp lệ) hoặc chuyển khoản ngân hàng vào tài khoản chính thức của Bên A (nội dung chuyển khoản ghi rõ mã hợp đồng <strong>{contract.contractCode}</strong>).
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Chậm thanh toán:</strong> Trường hợp Bên B chậm thanh toán phần còn lại quá 07 (bảy) ngày kể từ ngày nghiệm thu hoàn tất mà không có văn bản gia hạn được Bên A chấp thuận, Bên A có quyền tạm thu hồi hoặc giữ quyền sở hữu hàng hóa cho đến khi Bên B hoàn tất nghĩa vụ tài chính.
+              </p>
             </div>
 
-            {/* ĐIỀU 3: HIỆU LỰC & CHỮ KÝ */}
-            <div className="mb-2 leading-relaxed">
+            {/* ĐIỀU 3: THỜI GIAN, ĐỊA ĐIỂM GIAO NHẬN VÀ NGHIỆM THU */}
+            <div className="clause-block mb-3.5 leading-relaxed">
               <p className="font-bold uppercase text-stone-900 mb-1" style={{ fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '4px' }}>
-                ĐIỀU 3: HIỆU LỰC HỢP ĐỒNG & CHỮ KÝ BÚT MỰC
+                ĐIỀU 3: THỜI GIAN, ĐỊA ĐIỂM GIAO NHẬN VÀ NGHIỆM THU
               </p>
-              <p style={{ margin: '2px 0' }}>- Hợp đồng này được lập thành 02 bản có giá trị như nhau, mỗi bên giữ 01 bản để thực hiện.</p>
-              <p style={{ margin: '2px 0' }}>- Hai bên cùng đọc, hiểu rõ nội dung và đồng ý ký tên dưới đây bằng bút mực:</p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Thời gian giao hàng dự kiến:</strong> {formattedDeliveryDate ? `Ngày ${formattedDeliveryDate}` : 'Theo thông báo tiến độ hoàn thiện của xưởng và thỏa thuận giữa hai bên'}. Bên A có trách nhiệm thông báo trước cho Bên B tối thiểu 24 giờ trước khi vận chuyển.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Địa điểm bàn giao:</strong> {contract.customerAddress || 'Tại quầy / showroom Cửa Hàng Nội Thất Góc Nhà'}. Bên B đảm bảo lối vận chuyển, thang máy (nếu có) và mặt bằng lắp đặt thông thoáng tại thời điểm giao hàng.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Nghiệm thu sản phẩm:</strong> Tại thời điểm bàn giao, hai bên cùng kiểm tra số lượng, kích thước, chất liệu gỗ, màu sơn, phụ kiện (bản lề, ray trượt, tay nắm) và độ ổn định kết cấu. Mọi khiếu nại về trầy xước ngoại quan hoặc thiếu chi tiết cần được lập biên bản ghi nhận ngay lúc nhận hàng.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Lưu kho theo yêu cầu Bên B:</strong> Khi sản phẩm đã hoàn thiện và sẵn sàng giao nhưng Bên B chưa thể tiếp nhận, Bên A hỗ trợ lưu kho miễn phí tối đa 15 (mười lăm) ngày; quá thời hạn này hai bên sẽ thống nhất phương án giao hàng hoặc phụ phí bảo quản phát sinh.
+              </p>
+            </div>
+
+            {/* ĐIỀU 4: CHẤT LƯỢNG, BẢO HÀNH VÀ CÁC TRƯỜNG HỢP MIỄN TRỪ */}
+            <div className="clause-block mb-3.5 leading-relaxed">
+              <p className="font-bold uppercase text-stone-900 mb-1" style={{ fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '4px' }}>
+                ĐIỀU 4: CHẤT LƯỢNG, BẢO HÀNH VÀ MIỄN TRỪ BẢO HÀNH
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Cam kết chất lượng & Thời hạn bảo hành:</strong> Toàn bộ sản phẩm bàn giao mới 100%, đúng chủng loại gỗ và quy cách đã chốt; được <strong>bảo hành kỹ thuật 12 (mười hai) tháng</strong> kể từ ngày ký biên bản bàn giao đối với các lỗi do sản xuất (cong vênh, nứt toác vượt dung sai kỹ thuật, lỏng mộng ghép, lỗi lắp đặt phụ kiện từ Bên A).
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Quy trình bảo hành:</strong> Khi có yêu cầu bảo hành kèm hình ảnh/video mô tả lỗi thực tế, Bên A có trách nhiệm phản hồi và cử kỹ thuật viên kiểm tra, khắc phục trong vòng 03 – 05 ngày làm việc.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Các trường hợp không thuộc phạm vi bảo hành miễn phí:</strong> Hư hỏng do thiên tai, hỏa hoạn, ngập nước hoặc môi trường ẩm ướt kéo dài; va đập mạnh, trầy xước trong quá trình sử dụng; đặt sản phẩm gần nguồn nhiệt cao/ánh nắng trực tiếp gay gắt; tự ý tháo dỡ, thay đổi kết cấu bởi bên thứ ba; hoặc sử dụng quá tải trọng khuyến nghị. Bên A vẫn hỗ trợ sửa chữa tính phí vật tư ưu đãi theo thực tế.
+              </p>
+            </div>
+
+            {/* ĐIỀU 5: QUYỀN VÀ NGHĨA VỤ CỦA CÁC BÊN */}
+            <div className="clause-block mb-3.5 leading-relaxed">
+              <p className="font-bold uppercase text-stone-900 mb-1" style={{ fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '4px' }}>
+                ĐIỀU 5: QUYỀN VÀ NGHĨA VỤ CỦA CÁC BÊN
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Trách nhiệm của Bên A:</strong> Gia công và cung cấp đúng sản phẩm theo Điều 1 và bản vẽ/mẫu đã thống nhất; chịu hoàn toàn rủi ro mất mát, hư hỏng hàng hóa trong quá trình vận chuyển trước khi bàn giao thành công cho Bên B; bảo mật thông tin cá nhân và địa chỉ của Bên B.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Trách nhiệm của Bên B:</strong> Cung cấp chính xác thông tin người nhận, địa chỉ giao hàng và số đo hiện trạng (nếu có); phối hợp kiểm tra hàng hóa và thanh toán đầy đủ, đúng hạn theo Điều 2; sử dụng và bảo quản sản phẩm theo đúng khuyến cáo kỹ thuật đối với đồ gỗ nội thất.
+              </p>
+            </div>
+
+            {/* ĐIỀU 6: SỬA ĐỔI, HỦY HỢP ĐỒNG VÀ PHẠT VI PHẠM */}
+            <div className="clause-block mb-3.5 leading-relaxed">
+              <p className="font-bold uppercase text-stone-900 mb-1" style={{ fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '4px' }}>
+                ĐIỀU 6: SỬA ĐỔI, HỦY HỢP ĐỒNG VÀ BỒI THƯỜNG VI PHẠM
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Thay đổi thông số sau khi ký:</strong> Mọi yêu cầu điều chỉnh về kích thước, chất liệu hoặc màu sắc sau khi ký hợp đồng chỉ được xem xét trước khi xưởng bước vào công đoạn hoàn thiện và phải được xác nhận bằng phụ lục/văn bản bổ sung kèm chi phí chênh lệch (nếu có).
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Trường hợp Bên B đơn phương hủy hợp đồng:</strong> Nếu Bên B tự ý hủy bỏ đơn hàng mà không phải do lỗi của Bên A sau khi hợp đồng đã ký kết, Bên B mất toàn bộ số tiền đã đặt cọc để bù đắp chi phí giữ hàng, phôi vật tư và nhân công đã triển khai.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Trường hợp Bên A vi phạm tiến độ:</strong> Nếu Bên A giao hàng chậm quá 15 (mười lăm) ngày so với thời gian dự kiến (trừ sự kiện bất khả kháng hoặc do Bên B xin lùi lịch) mà không được Bên B đồng ý gia hạn, Bên B có quyền chấm dứt hợp đồng và Bên A phải hoàn trả 100% số tiền đặt cọc đã nhận.
+              </p>
+            </div>
+
+            {/* ĐIỀU 7: BẤT KHẢ KHÁNG VÀ GIẢI QUYẾT TRANH CHẤP */}
+            <div className="clause-block mb-3.5 leading-relaxed">
+              <p className="font-bold uppercase text-stone-900 mb-1" style={{ fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '4px' }}>
+                ĐIỀU 7: SỰ KIỆN BẤT KHẢ KHÁNG VÀ GIẢI QUYẾT TRANH CHẤP
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Sự kiện bất khả kháng:</strong> Thiên tai, bão lũ, hỏa hoạn, dịch bệnh, đứt gãy chuỗi cung ứng diện rộng hoặc lệnh hạn chế của cơ quan nhà nước có thẩm quyền dẫn đến việc không thể thực hiện đúng thời hạn sẽ không bị coi là vi phạm hợp đồng. Bên bị ảnh hưởng phải thông báo cho bên còn lại trong vòng 03 ngày làm việc để cùng thống nhất gia hạn tiến độ.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - <strong>Giải quyết tranh chấp:</strong> Mọi tranh chấp phát sinh từ hợp đồng này trước hết được giải quyết thông qua thương lượng, hòa giải trên tinh thần thiện chí. Trường hợp không thỏa thuận được trong vòng 30 ngày, một trong hai bên có quyền khởi kiện tại Tòa án nhân dân có thẩm quyền để giải quyết theo quy định của pháp luật Việt Nam.
+              </p>
+            </div>
+
+            {/* ĐIỀU 8: THỎA THUẬN BỔ SUNG, HIỆU LỰC & CHỮ KÝ */}
+            <div className="clause-block mb-2 leading-relaxed">
+              <p className="font-bold uppercase text-stone-900 mb-1" style={{ fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '4px' }}>
+                ĐIỀU 8: THỎA THUẬN KHÁC VÀ HIỆU LỰC HỢP ĐỒNG
+              </p>
+              {contract.terms && (
+                <p style={{ margin: '2px 0' }}>
+                  - <strong>Điều khoản thỏa thuận riêng:</strong> {contract.terms}
+                </p>
+              )}
+              {contract.note && (
+                <p style={{ margin: '2px 0' }}>
+                  - <strong>Ghi chú kèm theo:</strong> {contract.note}
+                </p>
+              )}
+              <p style={{ margin: '2px 0' }}>
+                - Mọi thông báo liên quan đến hợp đồng này được gửi trực tiếp hoặc qua số điện thoại/địa chỉ của hai bên ghi ở phần đầu văn bản.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - Hợp đồng này có hiệu lực kể từ ngày hai bên ký kết, được lập thành <strong>02 (hai) bản</strong> chính có giá trị pháp lý như nhau, mỗi bên giữ <strong>01 (một) bản</strong> để đối chiếu và thực hiện.
+              </p>
+              <p style={{ margin: '2px 0' }}>
+                - Hai bên đã đọc kỹ, hiểu rõ toàn bộ nội dung từ Điều 1 đến Điều 8 và tự nguyện ký tên xác nhận bằng bút mực dưới đây:
+              </p>
             </div>
 
             {/* CHỮ KÝ HAI BÊN (BẢN GIẤY) - CHIA 2 CỘT RÕ RÀNG VÀ CÓ KHOẢNG TRỐNG KÝ TAY 90PX */}
+            <div className="signature-section">
             <table
               className="signature-table w-full border-collapse"
               style={{
@@ -364,6 +503,7 @@ export const PrintContractModal = ({ isOpen, onClose, contract }) => {
                 </tr>
               </tbody>
             </table>
+            </div>
           </div>
         </div>
 
@@ -372,14 +512,14 @@ export const PrintContractModal = ({ isOpen, onClose, contract }) => {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-stone-200 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+            className="rounded-lg border border-stone-200 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
           >
             Đóng lại
           </button>
           <button
             type="button"
             onClick={handlePrint}
-            className="flex items-center gap-2 rounded-lg bg-amber-800 px-5 py-2 text-xs font-bold text-white shadow hover:bg-amber-900"
+            className="flex items-center gap-2 rounded-lg bg-amber-800 px-5 py-2 text-xs font-bold text-white shadow hover:bg-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-900"
           >
             <Printer className="h-4 w-4" />
             In hợp đồng bản giấy

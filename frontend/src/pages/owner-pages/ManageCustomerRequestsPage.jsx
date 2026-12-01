@@ -80,9 +80,16 @@ const OWNER_ALLOWED_STATUSES = [
   'CANCELLED',
 ];
 
-const TERMINAL_STATUSES = ['CONVERTED', 'REJECTED', 'CANCELLED'];
+const CANCELLABLE_STATUSES = ['DESIGNING', 'PENDING', 'REQUEST_CHANGE'];
 const QUOTE_LOCKED_STATUSES = ['DRAFT', 'CONTRACT_CREATED', 'CONVERTED', 'REJECTED', 'CANCELLED'];
 const FINALIZED_QUOTE_STATUSES = ['CONFIRMED', 'DRAFT', 'CONTRACT_CREATED', 'CONVERTED'];
+
+function canOwnerCancelRequest(req) {
+  if (!req || !CANCELLABLE_STATUSES.includes(req.status)) return false;
+  if (req.quotedAt) return false;
+  if (req.contract && req.contract.status !== 'CANCELLED') return false;
+  return true;
+}
 
 const SEARCH_BY_OPTIONS = [
   { value: 'ALL', label: 'Tất cả tiêu chí' },
@@ -522,8 +529,6 @@ function CancelRequestConfirmDialog({ request, loading, onConfirm, onClose }) {
 
   if (!request) return null;
 
-  const hasDraftContract = ['DRAFT', 'CONTRACT_CREATED'].includes(request.status);
-
   const handleSubmit = (e) => {
     e.preventDefault();
     if (loading) return;
@@ -586,9 +591,7 @@ function CancelRequestConfirmDialog({ request, loading, onConfirm, onClose }) {
               ?
             </p>
             <p className="text-stone-600">
-              {hasDraftContract
-                ? 'Yêu cầu và hợp đồng nháp liên kết (chưa ký) sẽ chuyển sang trạng thái Đã hủy và không thể hoàn tác.'
-                : 'Trạng thái yêu cầu sẽ chuyển sang Đã hủy và không thể hoàn tác.'}
+              Trạng thái yêu cầu sẽ chuyển sang Đã hủy và không thể hoàn tác.
             </p>
           </div>
 
@@ -1397,7 +1400,7 @@ function RequestDetailModal({
         {/* Footer modal */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-stone-200 bg-stone-50 px-6 py-3.5">
           <div>
-            {detail && !TERMINAL_STATUSES.includes(detail.status) && onCancelRequest && (
+            {canOwnerCancelRequest(detail) && onCancelRequest && (
               <button
                 type="button"
                 onClick={() => onCancelRequest(detail)}
@@ -1847,7 +1850,7 @@ export function ManageCustomerRequestsPage() {
                             <Eye className="h-3.5 w-3.5 text-stone-500" />
                             <span>Xem & Gửi thiết kế</span>
                           </button>
-                          {!TERMINAL_STATUSES.includes(req.status) && (
+                          {canOwnerCancelRequest(req) && (
                             <button
                               type="button"
                               onClick={() => setCancellingRequest(req)}

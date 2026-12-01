@@ -83,7 +83,10 @@ const { errorHandler, notFoundHandler } = require('../src/middlewares/errorHandl
 const saleOrderRoutes = require('../src/routes/saleOrderRoutes');
 const orderManagementRoutes = require('../src/routes/orderManagementRoutes');
 const { cancelOrderRequest } = require('../src/models/SaleRequestModel');
-const { validateCancelRequestInput } = require('../src/utils/saleOrderValidator');
+const {
+  validateCancelRequestInput,
+  evaluateCancelRequestEligibility,
+} = require('../src/utils/saleOrderValidator');
 
 function createTestApp() {
   const app = express();
@@ -187,6 +190,20 @@ describe('Owner Cancel Customer Request (Validator & Routes)', () => {
         isValid: true,
         value: { requestId: 15, reason: 'Khách đổi mẫu' },
       });
+    });
+
+    test('evaluateCancelRequestEligibility allows DESIGNING without contract and blocks CONFIRMED/DRAFT/CONVERTED/SIGNED', () => {
+      expect(evaluateCancelRequestEligibility({ status: 'DESIGNING' })).toEqual({
+        canCancel: true,
+        statusCode: 200,
+        error: null,
+      });
+      expect(evaluateCancelRequestEligibility({ status: 'CONFIRMED' }).canCancel).toBe(false);
+      expect(evaluateCancelRequestEligibility({ status: 'DRAFT' }).canCancel).toBe(false);
+      expect(evaluateCancelRequestEligibility({ status: 'CONVERTED' }).canCancel).toBe(false);
+      expect(
+        evaluateCancelRequestEligibility({ status: 'DESIGNING' }, { status: 'SIGNED' }).canCancel
+      ).toBe(false);
     });
   });
 
