@@ -310,13 +310,14 @@ function CustomerFormModal({
   onClose,
   initialName = '',
   initialPhone = '',
+  initialEmail = '',
   onSuccess,
   returnUrl,
 }) {
   const isEdit = mode === 'edit';
   const [fullName, setFullName] = useState(initialName);
   const [phoneNumber, setPhoneNumber] = useState(initialPhone);
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(initialEmail);
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
   const [gender, setGender] = useState('');
@@ -339,14 +340,14 @@ function CustomerFormModal({
     } else {
       setFullName(initialName);
       setPhoneNumber(initialPhone);
-      setEmail('');
+      setEmail(initialEmail);
       setAddress('');
       setNote('');
       setGender('');
       setDob('');
       setStatus('ACTIVE');
     }
-  }, [open, isEdit, customer, initialName, initialPhone]);
+  }, [open, isEdit, customer, initialName, initialPhone, initialEmail]);
 
   useEffect(() => {
     if (!open) return;
@@ -418,6 +419,7 @@ function CustomerFormModal({
         params.set('customerAccountId', newCustomer.customerAccountId || newCustomer.user_account_id);
         params.set('customerName', newCustomer.fullName || newCustomer.full_name);
         params.set('customerPhone', newCustomer.phoneNumber || newCustomer.phone_number);
+        if (newCustomer.email) params.set('customerEmail', newCustomer.email);
         if (newCustomer.address) params.set('customerAddress', newCustomer.address);
         navigate(`${returnUrl}?${params.toString()}`);
       } else {
@@ -1107,6 +1109,7 @@ export function CustomersPage() {
                               params.set('customerAccountId', c.user_account_id);
                               params.set('customerName', c.full_name);
                               params.set('customerPhone', c.phone_number || '');
+                              if (c.email) params.set('customerEmail', c.email);
                               if (c.address) params.set('customerAddress', c.address);
                               navigate(`${searchParams.get('returnUrl')}?${params.toString()}`);
                             }}
@@ -1190,6 +1193,7 @@ export function CustomersPage() {
         onClose={() => setCreateModalOpen(false)}
         initialName={searchParams.get('name') || ''}
         initialPhone={searchParams.get('phone') || ''}
+        initialEmail={searchParams.get('email') || ''}
         returnUrl={searchParams.get('returnUrl') || ''}
         onSuccess={() => {
           fetchCustomers(1);

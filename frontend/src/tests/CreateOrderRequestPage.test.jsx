@@ -231,4 +231,74 @@ describe('CreateOrderRequestPage Component', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/sale/requests');
     });
   });
+
+  it('autocompletes and autofills customer fields when selecting an existing customer', async () => {
+    saleOrderService.getSaleCustomers.mockResolvedValueOnce({
+      data: [
+        {
+          customerAccountId: 88,
+          fullName: 'Trần Thị Bích',
+          phoneNumber: '0988777666',
+          email: 'bich@example.com',
+          address: '45 Nguyễn Huệ, Q.1, TP.HCM',
+        },
+      ],
+    });
+
+    render(<CreateOrderRequestPage />);
+    const user = userEvent.setup();
+
+    const nameInput = screen.getByLabelText(/Họ và tên khách hàng/i);
+    await user.type(nameInput, 'Bích');
+
+    await waitFor(() => {
+      expect(saleOrderService.getSaleCustomers).toHaveBeenCalledWith({
+        search: 'Bích',
+        mode: 'dropdown',
+      });
+      expect(screen.getByText('Trần Thị Bích')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByText('Trần Thị Bích'));
+
+    expect(screen.getByLabelText(/Họ và tên khách hàng/i)).toHaveValue('Trần Thị Bích');
+    expect(screen.getByLabelText(/Số điện thoại liên hệ/i)).toHaveValue('0988777666');
+    expect(screen.getByLabelText(/Địa chỉ Email/i)).toHaveValue('bich@example.com');
+    expect(screen.getByLabelText(/Địa chỉ giao hàng & lắp đặt/i)).toHaveValue('45 Nguyễn Huệ, Q.1, TP.HCM');
+    expect(screen.getByText(/Đã chọn khách hàng: Trần Thị Bích/i)).toBeInTheDocument();
+  });
+
+  it('navigates to customers page when no matching customer is found', async () => {
+    saleOrderService.getSaleCustomers.mockResolvedValueOnce({ data: [] });
+
+    render(<CreateOrderRequestPage />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText(/Họ và tên khách hàng/i), 'Khách Mới');
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sang trang khách để tạo mới/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Sang trang khách để tạo mới/i }));
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      '/sale/customers?action=create&returnUrl=%2Fsale%2Frequests%2Fcreate&name=Kh%C3%A1ch+M%E1%BB%9Bi'
+    );
+  });
+
+  it('prefills customer details from query params after returning from customers page', async () => {
+    mockSearchParams = new URLSearchParams(
+      'customerAccountId=99&customerName=L%C3%AA+Ho%C3%A0ng&customerPhone=0909111222&customerEmail=hoang%40example.com&customerAddress=88+L%C3%AA+L%E1%BB%A3i'
+    );
+
+    render(<CreateOrderRequestPage />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Họ và tên khách hàng/i)).toHaveValue('Lê Hoàng');
+      expect(screen.getByLabelText(/Số điện thoại liên hệ/i)).toHaveValue('0909111222');
+      expect(screen.getByLabelText(/Địa chỉ Email/i)).toHaveValue('hoang@example.com');
+      expect(screen.getByLabelText(/Địa chỉ giao hàng & lắp đặt/i)).toHaveValue('88 Lê Lợi');
+    });
+  });
 });
