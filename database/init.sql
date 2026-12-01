@@ -1119,84 +1119,50 @@ FROM (
         75 AS height_cm,
         8500000 AS price,
         10 AS stock_quantity,
-        '/assets/products/ban-an-go-soi.jpg' AS image_url
+        'https://tse1.explicit.bing.net/th/id/OIP.oSLX6lYY-p4IQ5_Z_hIixwHaEq?r=0&rs=1&pid=ImgDetMain&o=7&rm=3' AS image_url
 
     UNION ALL SELECT
         'TABLE', 'LIVING_ROOM', 'WALNUT', 'DARK_BROWN',
         'TB002', 'Bàn trà gỗ óc chó',
         'Bàn trà phòng khách phong cách hiện đại',
         120, 60, 45, 6500000, 5,
-        '/assets/products/ban-tra-go-oc-cho.jpg'
+        'https://nhaxinhangia.com/wp-content/uploads/2024/03/z5218879207118_ccad9b2047c21342e299e8a91dea3f3f-820x800.jpg'
 
     UNION ALL SELECT
         'TABLE', 'OFFICE', 'MDF', 'WHITE',
         'TB003', 'Bàn làm việc MDF',
         'Bàn làm việc đơn giản, tiết kiệm diện tích',
         120, 60, 75, 2500000, 12,
-        '/assets/products/ban-lam-viec.jpg'
+        'https://down-sg.img.susercontent.com/file/sg-11134202-7rcd4-m6m9x3jxrmyab6'
 
     UNION ALL SELECT
         'CHAIR', 'DINING_ROOM', 'OAK', 'NATURAL',
         'GH001', 'Ghế ăn gỗ sồi',
         'Ghế ăn gỗ sồi tự nhiên, thiết kế tối giản',
         45, 45, 90, 1800000, 30,
-        '/assets/products/ghe-an-go-soi.jpg'
-
-    UNION ALL SELECT
-        'CHAIR', 'OFFICE', 'MDF', 'BLACK',
-        'GH002', 'Ghế làm việc',
-        'Ghế làm việc có đệm ngồi',
-        55, 55, 100, 1200000, 15,
-        '/assets/products/ghe-lam-viec.jpg'
+        'https://th.bing.com/th/id/R.dc004f77252b738e85b96f8cba065564?rik=n%2ffpdAiDLB36Lw&pid=ImgRaw&r=0'
 
     UNION ALL SELECT
         'BED', 'BEDROOM', 'WALNUT', 'BROWN',
         'GI001', 'Giường ngủ gỗ óc chó',
         'Giường ngủ đôi bằng gỗ óc chó',
         200, 180, 90, 18000000, 4,
-        '/assets/products/giuong-go-oc-cho.jpg'
+        'https://noithat102.vn/uploads/Dodoi/Giuong/Giuong+go+oc+cho+16.jpg'
 
     UNION ALL SELECT
         'BED', 'BEDROOM', 'RUBBER', 'NATURAL',
         'GI002', 'Giường ngủ gỗ cao su',
         'Giường ngủ gỗ cao su tự nhiên',
         200, 160, 85, 7500000, 8,
-        '/assets/products/giuong-go-cao-su.jpg'
+        'https://down-my.img.susercontent.com/file/cn-11134208-7ras8-m1p0y11kwmd023'
 
     UNION ALL SELECT
         'WARDROBE', 'BEDROOM', 'MDF', 'WHITE',
         'TU001', 'Tủ quần áo 3 cánh',
         'Tủ quần áo MDF phủ Melamine',
         180, 60, 220, 9500000, 6,
-        '/assets/products/tu-quan-ao-3-canh.jpg'
-
-    UNION ALL SELECT
-        'WARDROBE', 'BEDROOM', 'OAK', 'BROWN',
-        'TU002', 'Tủ quần áo gỗ sồi',
-        'Tủ quần áo gỗ sồi tự nhiên cao cấp',
-        200, 60, 220, 22000000, 3,
-        '/assets/products/tu-go-soi.jpg'
-
-    UNION ALL SELECT
-        'SOFA', 'LIVING_ROOM', 'PINE', 'GRAY',
-        'SF001', 'Sofa phòng khách 3 chỗ',
-        'Sofa phòng khách bọc vải màu xám',
-        220, 90, 85, 15000000, 5,
-        '/assets/products/sofa-3-cho.jpg'
-
-    UNION ALL SELECT
-        'CABINET', 'LIVING_ROOM', 'MDF', 'BROWN',
-        'KE001', 'Kệ tivi hiện đại',
-        'Kệ tivi gỗ MDF thiết kế hiện đại',
-        180, 40, 50, 4500000, 7,
-        '/assets/products/ke-tivi.jpg'
-
-    UNION ALL SELECT
-        'CABINET', 'LIVING_ROOM', 'OAK', 'NATURAL',
-        'KE002', 'Kệ trang trí gỗ sồi',
-        'Kệ trang trí phòng khách bằng gỗ sồi',
-        100, 35, 180, 5500000, 4,
-        '/assets/products/ke-trang-tri.jpg'
+        'https://tse1.mm.bing.net/th/id/OIP.MzT0lq4wDJ5DDGqm3f8pygHaHa?r=0&rs=1&pid=ImgDetMain&o=7&rm=3'
+        
 ) AS p
 INNER JOIN product_category c
     ON c.category_code = p.category_code
