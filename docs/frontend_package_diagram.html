@@ -16,7 +16,7 @@
     .title { font-size: 15px; font-weight: 700; fill: #222; }
     .label { font-size: 12px; font-weight: 600; fill: #222; }
     .small { font-size: 10.5px; fill: #333; }
-    .link { fill: none; stroke: #555; stroke-width: 1.2; stroke-dasharray: 2.5 3; marker-end: url(#arrow); }
+    .link { fill: none; stroke: #444; stroke-width: 1.5; marker-end: url(#arrow); }
     @media (max-width: 700px) { body { padding: 12px 6px; } h1 { font-size: 17px; } }
     @media print { body { padding: 8px; } }
   </style>
@@ -28,21 +28,18 @@
     <title id="diagram-title">Frontend package structure</title>
     <desc id="diagram-desc">Package diagram of the React and Vite frontend based on the actual frontend source folders.</desc>
     <defs>
-      <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8" fill="none" stroke="#555" stroke-width="1"/></marker>
+      <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#444"/></marker>
     </defs>
 
-    <!-- orthogonal package dependencies -->
-    <path class="link" d="M846 94 V134 H580 V171"/>
-    <path class="link" d="M846 94 V148 H1003 V180"/>
-    <path class="link" d="M365 260 H396"/>
-    <path class="link" d="M578 132 V171"/>
-    <path class="link" d="M580 352 V390 H565 V425"/>
-    <path class="link" d="M733 273 H800 V231 H847"/>
-    <path class="link" d="M733 320 H785 V485 H847"/>
-    <path class="link" d="M565 527 V567 H450 V590"/>
-    <path class="link" d="M565 527 V567 H719 V590"/>
-    <path class="link" d="M847 263 H820 V405 H663 V460"/>
-    <path class="link" d="M1060 263 H1085 V568 H813 V620"/>
+    <path class="link" d="M800 130 V160 H700 V184"/>
+    <path class="link" d="M1000 130 V192"/>
+    <path class="link" d="M396 244 H365"/>
+    <!-- app -> hooks -->
+<path class="link" d="M780 85 H700 V140 H646"/> 
+    <path class="link" d="M733 250 H847"/>
+    <path class="link" d="M600 382 V437"/>
+    <path class="link" d="M430 382 V555 H444 V590"/>
+    <path class="link" d="M700 382 V405 H790 V560 H714 V590"/>
 
     <!-- components package -->
     <g>
@@ -55,11 +52,20 @@
     </g>
 
     <!-- hooks package -->
-    <g>
-      <path class="package" d="M510 108 H565 V96 H616 V108 H646 V145 H510 Z"/>
-      <text class="title" x="578" y="132" text-anchor="middle">hooks</text>
-      <text class="small" x="578" y="160" text-anchor="middle">hooks/index.js</text>
-    </g>
+    <!-- hooks package -->
+<!-- hooks package -->
+<g>
+  <path class="package"
+        d="M510 108 H565 V96 H616 V108 H646 V180 H510 Z"/>
+
+  <text class="title"
+        x="578" y="135"
+        text-anchor="middle">hooks</text>
+
+  <text class="small"
+        x="578" y="160"
+        text-anchor="middle">hooks/index.js</text>
+</g>
 
     <!-- app package -->
     <g>

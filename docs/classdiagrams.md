@@ -8,15 +8,14 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 38
+skinparam ranksep 48
 skinparam class {
   BackgroundColor White
   BorderColor #475569
   ArrowColor #475569
   HeaderBackgroundColor #FDEBD0
 }
-title Class Diagram: 1 Authentication & Account Access
 
 class "authController" as C0 {
   +login(req, res, next)
@@ -75,6 +74,12 @@ class "MailService" as S0 {
   +sendMail(data)
 }
 
+C0 -[hidden]right- C1
+C0 -[hidden]left- S0
+C0 -[hidden]down- M0
+M0 -[hidden]down- M2
+M2 -[hidden]right- M1
+
 C0 --> M0 : uses
 C0 --> M1 : uses
 C0 --> M2 : uses
@@ -95,8 +100,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 54
+skinparam ranksep 58
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -138,6 +143,9 @@ class "CloudinaryService" as S0 {
   +getPublicIdFromUrl(url)
 }
 
+C0 -[hidden]left- S0
+C0 -[hidden]down- M0
+
 C0 --> M0 : uses
 C0 --> S0 : uses
 @enduml
@@ -151,8 +159,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 32
+skinparam ranksep 48
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -265,6 +273,13 @@ class "CloudinaryService" as S0 {
   +getPublicIdFromUrl(url)
 }
 
+C0 -[hidden]right- C1
+C0 -[hidden]down- M0
+M0 -[hidden]left- M3
+M0 -[hidden]right- M4
+M0 -[hidden]down- M5
+M1 -[hidden]right- M2
+
 C0 --> M0 : uses
 C1 --> M0 : uses
 C1 --> M1 : uses
@@ -286,8 +301,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 52
+skinparam ranksep 56
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -346,6 +361,10 @@ class "ProductModel" as M2 {
   +modifieby: string
 }
 
+C0 -[hidden]down- M0
+M0 -[hidden]down- M1
+M1 -[hidden]right- M2
+
 C0 --> M0 : uses
 M1 --> M0 : belongs to
 M1 --> M2 : belongs to
@@ -360,8 +379,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 30
+skinparam ranksep 46
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -559,6 +578,14 @@ class "CustomerOrderImageModel" as M8 {
   +modifieby: string
 }
 
+C0 -[hidden]right- C1
+C1 -[hidden]right- C2
+C0 -[hidden]down- M1
+M1 -[hidden]left- M0
+M1 -[hidden]down- M7
+M7 -[hidden]down- M8
+M5 -[hidden]down- M6
+
 C0 --> M0 : uses
 C0 --> M1 : uses
 C1 --> M1 : uses
@@ -588,8 +615,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 36
+skinparam ranksep 48
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -696,6 +723,12 @@ class "ProductModel" as M5 {
   +modifieby: string
 }
 
+C0 -[hidden]down- M0
+M0 -[hidden]down- M1
+M1 -[hidden]down- M2
+M3 -[hidden]right- M4
+M4 -[hidden]right- M5
+
 C0 --> M0 : uses
 M1 --> M0 : belongs to
 M1 --> M5 : belongs to
@@ -714,7 +747,7 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
+skinparam nodesep 40
 skinparam ranksep 50
 skinparam class {
   BackgroundColor White
@@ -812,6 +845,11 @@ class "ContractModel" as M5 {
   +modifieby: string
 }
 
+C0 -[hidden]down- M0
+M0 -[hidden]right- M1
+M2 -[hidden]down- M3
+M4 -[hidden]right- M5
+
 C0 --> M0 : uses
 C0 --> M1 : uses
 M2 --> M3 : belongs to
@@ -829,7 +867,7 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
+skinparam nodesep 42
 skinparam ranksep 50
 skinparam class {
   BackgroundColor White
@@ -929,6 +967,12 @@ class "UserAccountModel" as M5 {
   +modifieby: string
 }
 
+C0 -[hidden]down- M1
+M1 -[hidden]right- M2
+M2 -[hidden]down- M3
+M3 -[hidden]down- M4
+M2 -[hidden]right- M5
+
 C0 --> M1 : uses
 C0 --> M2 : uses
 M2 --> M5 : belongs to
@@ -946,8 +990,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 32
+skinparam ranksep 46
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -1047,6 +1091,13 @@ class "OrderRequestImageModel" as M7 {
   +modifieby: string
 }
 
+C0 -[hidden]right- C1
+C0 -[hidden]down- M1
+M1 -[hidden]down- M2
+M2 -[hidden]right- M4
+M2 -[hidden]down- M6
+M6 -[hidden]down- M7
+
 C0 --> M1 : uses
 C0 --> M2 : uses
 C1 --> M1 : uses
@@ -1066,8 +1117,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 36
+skinparam ranksep 48
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -1214,6 +1265,13 @@ class "UserAccountModel" as M6 {
   +modifieby: string
 }
 
+C0 -[hidden]right- C1
+C0 -[hidden]down- M0
+M0 -[hidden]right- M2
+M0 -[hidden]down- M5
+M5 -[hidden]right- M3
+M0 -[hidden]right- M6
+
 C0 --> M0 : uses
 C0 --> M1 : uses
 C0 --> M2 : uses
@@ -1234,8 +1292,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 58
+skinparam ranksep 62
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -1292,6 +1350,9 @@ class "UserRoleModel" as M1 {
   +getStaffRoles()
 }
 
+C0 -[hidden]down- M0
+M0 -[hidden]down- M1
+
 C0 --> M0 : uses
 C0 --> M1 : uses
 M0 --> M1 : belongs to
@@ -1306,8 +1367,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 30
+skinparam ranksep 44
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -1447,6 +1508,14 @@ class "CloudinaryService" as S0 {
   +getPublicIdFromUrl(url)
 }
 
+C0 -[hidden]right- C1
+C0 -[hidden]down- M0
+C1 -[hidden]down- M3
+M0 -[hidden]left- M4
+M0 -[hidden]right- M5
+M0 -[hidden]down- M6
+M1 -[hidden]right- M2
+
 C0 --> M0 : uses
 C0 --> M1 : uses
 C0 --> M2 : uses
@@ -1469,8 +1538,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 64
+skinparam ranksep 58
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -1512,6 +1581,8 @@ class "SupplierModel" as M0 {
   +generateNextSupplierCode()
 }
 
+C0 -[hidden]down- M0
+
 C0 --> M0 : uses
 @enduml
 ```
@@ -1524,8 +1595,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 36
+skinparam ranksep 46
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -1634,6 +1705,13 @@ class "UserAccountModel" as M4 {
   +modifieby: string
 }
 
+C0 -[hidden]right- C1
+C1 -[hidden]down- M1
+M1 -[hidden]left- M0
+M1 -[hidden]right- M4
+M1 -[hidden]down- M3
+M3 -[hidden]right- M2
+
 C0 --> M0 : uses
 C1 --> M1 : uses
 C1 --> M0 : uses
@@ -1653,8 +1731,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 38
+skinparam ranksep 48
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -1756,6 +1834,12 @@ class "UserAccountModel" as M4 {
   +modifieby: string
 }
 
+C0 -[hidden]down- M0
+M0 -[hidden]right- M1
+M0 -[hidden]down- M3
+M1 -[hidden]right- M2
+M0 -[hidden]right- M4
+
 C0 --> M0 : uses
 C0 --> M1 : uses
 C0 --> M2 : uses
@@ -1775,8 +1859,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 28
+skinparam ranksep 42
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -1953,6 +2037,17 @@ class "ProductModel" as M11 {
   +modifieby: string
 }
 
+C0 -[hidden]right- C1
+C1 -[hidden]right- C2
+C0 -[hidden]down- M0
+M0 -[hidden]left- M2
+M0 -[hidden]right- M1
+M0 -[hidden]down- M6
+M6 -[hidden]down- M10
+M6 -[hidden]right- M11
+M6 -[hidden]left- M8
+M9 -[hidden]down- M10
+
 C0 --> M0 : uses
 C0 --> M1 : uses
 C0 --> M2 : uses
@@ -1982,8 +2077,8 @@ top to bottom direction
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
-skinparam nodesep 45
-skinparam ranksep 50
+skinparam nodesep 46
+skinparam ranksep 52
 skinparam class {
   BackgroundColor White
   BorderColor #475569
@@ -2052,6 +2147,11 @@ class "MaterialIssueModel" as M3 {
   +createby: string
   +modifieby: string
 }
+
+C0 -[hidden]down- M0
+M0 -[hidden]down- M1
+M1 -[hidden]right- M2
+M2 -[hidden]right- M3
 
 C0 --> M0 : uses
 @enduml

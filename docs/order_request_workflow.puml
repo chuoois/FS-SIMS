@@ -1,0 +1,176 @@
+@startuml
+title CUSTOM ORDER REQUEST WORKFLOW - FS-SIMS
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #555555
+skinparam ArrowThickness 1.2
+skinparam activity {
+  BackgroundColor #DCE8FA
+  BorderColor #83A8D5
+  FontColor #26364A
+  FontName Arial
+  DiamondBackgroundColor #F7DADA
+  DiamondBorderColor #CF8585
+  StartColor #555555
+  EndColor #555555
+}
+skinparam partition {
+  BackgroundColor #FFFFFF
+  BorderColor #A8A8A8
+  FontColor #333333
+  FontName Arial
+}
+
+|Sales|
+start
+:Nhập thông tin khách,
+yêu cầu sản phẩm và ảnh tham khảo;
+|System|
+:Tạo yêu cầu CUSTOM - DESIGNING
+và lưu các dòng hàng, hình ảnh;
+
+repeat
+  |Owner|
+  :Kiểm tra tính khả thi
+  và hoàn thiện thiết kế;
+  if (Owner từ chối yêu cầu?) then (Có)
+    |System|
+    :Lưu lý do và chuyển yêu cầu REJECTED;
+    kill
+  else (Không)
+    if (Cần Sales chỉnh sửa?) then (Có)
+      |System|
+      :Chuyển yêu cầu sang REQUEST_CHANGE
+      và lưu lý do chỉnh sửa;
+      |Sales|
+      :Cập nhật yêu cầu và gửi lại;
+    else (Không)
+      |Owner|
+      :Tải bản vẽ cuối cùng lên;
+      |System|
+      :Lưu bản vẽ và chuyển yêu cầu DESIGNED;
+    endif
+  endif
+repeat while (Cần chỉnh sửa thiết kế?) is (Có) not (Không)
+
+|Sales|
+repeat
+  :Chọn yêu cầu DESIGNED;
+  :Xác nhận thông tin khách,
+  sản phẩm, số lượng và tiền cọc;
+  :Chuyển yêu cầu thành hợp đồng;
+  |System|
+  if (Yêu cầu chưa chuyển đổi và có dòng hàng hợp lệ?) then (Có)
+    :Tạo hợp đồng DRAFT
+    cùng các dòng hợp đồng;
+    :Chuyển yêu cầu sang DRAFT;
+    :Điều chỉnh lượng giữ chỗ
+    nếu số lượng thay đổi;
+  else (Không)
+    :Trả lỗi cho Sales
+    để sửa thông tin yêu cầu;
+  endif
+repeat while (Tạo hợp đồng thất bại?) is (Có) not (Không)
+
+|Sales|
+:Khách ký hợp đồng;
+|System|
+:Chuyển hợp đồng sang SIGNED;
+:Chuyển yêu cầu sang CONVERTED;
+|Sales|
+repeat
+  :Tạo đơn hàng từ hợp đồng đã ký;
+  |System|
+  if (Hợp đồng SIGNED, chưa có đơn và tồn kho liên kết đủ?) then (Có)
+    :Tạo customer_order
+    và customer_order_item trong transaction;
+    :Đặt trạng thái CONFIRMED;
+    :Ghi paid_amount bằng tiền cọc;
+    :Trừ tồn và lượng giữ chỗ
+    cho sản phẩm liên kết kho;
+  else (Không)
+    :Rollback giao dịch và trả lỗi;
+    |Sales|
+    :Kiểm tra hợp đồng hoặc xử lý
+    thiếu tồn kho trước khi tạo lại đơn;
+  endif
+repeat while (Tạo đơn thất bại?) is (Có) not (Không)
+
+|Owner|
+:Lấy đơn CUSTOM đủ điều kiện;
+:Tạo lệnh gia công từ đơn hàng;
+|System|
+:Tạo production_order ASSIGNED
+và các dòng production_order_item;
+:Chuyển đơn hàng sang IN_PRODUCTION;
+|Owner|
+if (Đã gán trưởng nhóm khi tạo lệnh?) then (Có)
+  :Tiếp tục với trưởng nhóm đã gán;
+else (Chưa)
+  :Chọn trưởng nhóm và phân công;
+  |System|
+  :Lưu assigned_to cho lệnh
+  và đồng bộ sang đơn hàng;
+endif
+
+repeat
+  |Owner|
+  :Tạo phiếu xuất vật tư DRAFT
+  gắn với lệnh gia công;
+  :Xác nhận phiếu xuất;
+  |System|
+  if (Tồn nguyên vật liệu đủ?) then (Có)
+    :Xác nhận phiếu xuất;
+    :Trừ tồn nguyên vật liệu;
+  else (Không)
+    |Owner|
+    :Tạo phiếu nhập mua vật tư;
+    |System|
+    :Xác nhận phiếu nhập
+    và cộng tồn nguyên vật liệu;
+  endif
+repeat while (Phiếu xuất chưa xác nhận được?) is (Có) not (Không)
+
+|Staff Leader|
+:Tiếp nhận lệnh được giao;
+repeat
+  :Gia công theo bản vẽ
+  và cập nhật tiến độ;
+  :Tải ảnh nghiệm thu lên;
+  |System|
+  :Lưu ảnh nghiệm thu;
+  |Staff Leader|
+  :Gửi yêu cầu nghiệm thu;
+  |System|
+  :Chuyển đơn hàng sang UNDER_INSPECTION;
+  |Owner|
+  :Kiểm tra thành phẩm;
+  if (Nghiệm thu đạt?) then (Có)
+    |System|
+    :Chuyển đơn hàng sang READY_TO_DELIVER;
+  else (Không)
+    :Yêu cầu nhập lý do từ chối;
+    |Owner|
+    :Nhập lý do không đạt;
+    |System|
+    :Lưu lý do và chuyển đơn
+    về IN_PRODUCTION;
+    |Staff Leader|
+    :Khắc phục theo lý do;
+  endif
+repeat while (Cần gia công lại?) is (Có) not (Không)
+
+|Sales|
+:Kích hoạt giao hàng;
+|System|
+:Chuyển đơn hàng sang DELIVERING;
+|Sales|
+:Giao hàng và xác nhận khách đã nhận;
+:Xác nhận hoàn tất đơn;
+|System|
+:Chuyển đơn hàng sang COMPLETED
+và ghi ngày giao;
+note right: Nghiệm thu hiện chỉ cập nhật trạng thái đơn, chưa tạo phiếu nhập kho thành phẩm hoặc cộng product.stock_quantity. Hoàn tất đơn cũng chưa ghi nhận khoản thanh toán còn lại.
+stop
+@enduml

@@ -1,0 +1,128 @@
+@startuml
+title READY PRODUCT ORDER WORKFLOW - FS-SIMS
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #555555
+skinparam ArrowThickness 1
+skinparam activity {
+  BackgroundColor #DCE8FA
+  BorderColor #83A8D5
+  FontColor #26364A
+  FontName Arial
+  DiamondBackgroundColor #F7DADA
+  DiamondBorderColor #CF8585
+  StartColor #555555
+  EndColor #555555
+}
+skinparam partition {
+  BackgroundColor #FFFFFF
+  BorderColor #A8A8A8
+  FontColor #333333
+  FontName Arial
+}
+
+|Customer|
+start
+:Mở danh sách sản phẩm;
+repeat
+  :Chọn sản phẩm, nhập số lượng
+  và cập nhật giỏ hàng;
+  :Nhập thông tin liên hệ,
+  địa chỉ giao hàng và gửi yêu cầu;
+  |System|
+  if (Giỏ hàng hợp lệ và còn đủ tồn khả dụng?) then (Có)
+    :Tạo yêu cầu READY - PENDING;
+    :Giữ số lượng hàng;
+    :Xóa các mặt hàng khỏi giỏ
+    trong cùng giao dịch;
+  else (Không)
+    :Trả lỗi và giữ giỏ hàng;
+  endif
+repeat while (Yêu cầu bị lỗi?) is (Có) not (Không)
+
+|Sales|
+repeat
+  :Xem yêu cầu READY - PENDING;
+  :Kiểm tra khách hàng và mặt hàng;
+  :Điều chỉnh thông tin khách,
+  số lượng, đơn giá và tiền cọc nếu cần;
+  :Chuyển yêu cầu thành hợp đồng;
+  |System|
+  if (Yêu cầu chưa chuyển đổi, có mặt hàng và đủ tồn kho?) then (Có)
+    :Tạo hợp đồng DRAFT
+    và các dòng hợp đồng;
+    :Cập nhật yêu cầu sang DRAFT;
+    :Điều chỉnh lượng giữ chỗ
+    nếu số lượng thay đổi;
+  else (Không)
+    :Trả lỗi chuyển đổi;
+  endif
+repeat while (Chuyển đổi thất bại?) is (Có) not (Không)
+
+|Sales|
+:Khách ký hợp đồng;
+|System|
+:Chuyển hợp đồng sang SIGNED;
+:Chuyển yêu cầu sang CONVERTED;
+|Sales|
+repeat
+  :Tạo đơn hàng từ hợp đồng đã ký;
+  |System|
+  if (Hợp đồng SIGNED, chưa có đơn và đủ hàng READY?) then (Có)
+    :Tạo customer_order
+    và customer_order_item trong transaction;
+    :Đặt trạng thái CONFIRMED;
+    :Ghi paid_amount bằng tiền cọc;
+    :Trừ tồn kho và lượng giữ chỗ;
+  else (Không)
+    :Rollback transaction
+    và trả lỗi cho Sales xử lý;
+    |Sales|
+    :Kiểm tra hợp đồng và xử lý
+    nguyên nhân lỗi trước khi thử lại;
+  endif
+repeat while (Tạo đơn thất bại?) is (Có) not (Không)
+
+|Owner|
+:Chọn Tổ trưởng và phân công đơn;
+|System|
+:Ghi assigned_to;
+:Chuyển CONFIRMED sang IN_PRODUCTION;
+
+repeat
+  |Staff Leader|
+  :Xem đơn được phân công;
+  :Cập nhật tiến độ và hoàn tất chuẩn bị hàng;
+  :Tải ảnh nghiệm thu lên;
+  |System|
+  :Lưu ảnh nghiệm thu;
+  |Staff Leader|
+  :Gửi yêu cầu nghiệm thu;
+  |System|
+  :Chuyển đơn sang UNDER_INSPECTION;
+  |Owner|
+  :Kiểm tra chất lượng sản phẩm;
+  if (Sản phẩm đạt yêu cầu?) then (Đạt)
+    |System|
+    :Chuyển đơn sang READY_TO_DELIVER;
+  else (Không đạt)
+    :Nhập lý do không đạt;
+    |System|
+    :Lưu lý do và chuyển đơn
+    về IN_PRODUCTION;
+  endif
+repeat while (Cần làm lại?) is (Có) not (Không)
+
+|Sales|
+:Xác nhận địa chỉ và kích hoạt giao hàng;
+|System|
+:Chuyển đơn sang DELIVERING;
+|Sales|
+:Giao sản phẩm và xác nhận khách đã nhận;
+|System|
+:Chuyển đơn sang COMPLETED
+và ghi ngày giao;
+note right: paid_amount khởi tạo bằng tiền cọc; endpoint hoàn tất giao hàng chỉ cập nhật trạng thái và ngày giao, chưa ghi nhận khoản thanh toán còn lại.
+stop
+@enduml
