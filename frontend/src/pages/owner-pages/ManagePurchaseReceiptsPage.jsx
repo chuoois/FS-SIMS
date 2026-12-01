@@ -135,11 +135,12 @@ export const ManagePurchaseReceiptsPage = () => {
   const loadMetadata = async () => {
     try {
       const [supRes, rawRes] = await Promise.all([
-        getActiveSuppliers().catch(() => ({ suppliers: [] })),
+        getActiveSuppliers().catch(() => ({ data: [] })),
         getRawMaterials({ limit: 100, status: 'ACTIVE' }).catch(() => ({ data: [] })),
       ]);
-      if (supRes?.suppliers) {
-        setSuppliers(supRes.suppliers);
+      const supList = supRes?.data || supRes?.suppliers;
+      if (Array.isArray(supList)) {
+        setSuppliers(supList);
       }
       const rawList = rawRes?.data || rawRes?.materials || [];
       setRawMaterials(Array.isArray(rawList) ? rawList : []);
@@ -152,8 +153,9 @@ export const ManagePurchaseReceiptsPage = () => {
   const fetchSummary = async () => {
     try {
       const res = await getReceiptSummary();
-      if (res?.summary) {
-        setSummary(res.summary);
+      const summaryData = res?.data || res?.summary;
+      if (summaryData) {
+        setSummary(summaryData);
       }
     } catch (err) {
       console.error('Lỗi tải thống kê phiếu nhập:', err);
@@ -175,15 +177,26 @@ export const ManagePurchaseReceiptsPage = () => {
       };
 
       const res = await getReceipts(params);
-      if (res?.data) {
-        setReceipts(res.data);
-        if (res.pagination) {
-          setPagination(res.pagination);
-        }
+      const receiptList = Array.isArray(res?.data) ? res.data : (res?.receipts || []);
+      setReceipts(receiptList);
+
+      const meta = res?.meta || res?.pagination;
+      if (meta) {
+        setPagination({
+          totalItems: meta.total ?? meta.totalItems ?? 0,
+          totalPages: meta.totalPages || 1,
+          currentPage: meta.page || meta.currentPage || 1,
+          itemsPerPage: meta.limit || meta.itemsPerPage || 10,
+        });
       }
     } catch (err) {
       console.error('Lỗi khi tải danh sách phiếu nhập:', err);
-      toast.error('Không thể tải danh sách phiếu nhập');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể tải danh sách phiếu nhập';
+      toast.error(errorMsg);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -233,9 +246,10 @@ export const ManagePurchaseReceiptsPage = () => {
     const today = new Date().toISOString().slice(0, 10);
     try {
       const nextCodeRes = await getNextReceiptCode(today);
+      const code = nextCodeRes?.data?.nextCode || nextCodeRes?.nextCode || '';
       setForm({
         ...initialForm,
-        receipt_code: nextCodeRes?.nextCode || '',
+        receipt_code: code,
         receipt_date: today,
         items: [{ raw_material_id: '', quantity: 1, unit_price: 0, note: '' }],
       });
@@ -261,7 +275,7 @@ export const ManagePurchaseReceiptsPage = () => {
     setEditingReceiptId(receiptId);
     try {
       const res = await getReceiptDetail(receiptId);
-      const detail = res?.receipt || receipt;
+      const detail = res?.data || res?.receipt || receipt;
 
       setForm({
         receipt_code: detail.receipt_code || '',
@@ -281,7 +295,12 @@ export const ManagePurchaseReceiptsPage = () => {
       setIsDetailOpen(false);
       setIsFormOpen(true);
     } catch (err) {
-      toast.error('Không thể tải thông tin phiếu nhập để chỉnh sửa');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể tải thông tin phiếu nhập để chỉnh sửa';
+      toast.error(errorMsg);
     }
   };
 
@@ -346,7 +365,12 @@ export const ManagePurchaseReceiptsPage = () => {
       setIsQuickCreateRawOpen(false);
     } catch (err) {
       console.error('Lỗi khi tạo nhanh nguyên vật liệu:', err);
-      toast.error(err.response?.data?.message || 'Không thể tạo nguyên vật liệu');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể tạo nguyên vật liệu';
+      toast.error(errorMsg);
     } finally {
       setQuickRawSubmitting(false);
     }
@@ -356,12 +380,18 @@ export const ManagePurchaseReceiptsPage = () => {
   const handleOpenDetailModal = async (receiptId) => {
     try {
       const res = await getReceiptDetail(receiptId);
-      if (res?.receipt) {
-        setSelectedReceipt(res.receipt);
+      const detail = res?.data || res?.receipt;
+      if (detail) {
+        setSelectedReceipt(detail);
         setIsDetailOpen(true);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Không thể xem chi tiết phiếu nhập');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể xem chi tiết phiếu nhập';
+      toast.error(errorMsg);
     }
   };
 
@@ -379,12 +409,18 @@ export const ManagePurchaseReceiptsPage = () => {
     }
     try {
       const res = await getReceiptDetail(receiptId);
-      if (res?.receipt) {
-        setSelectedReceipt(res.receipt);
+      const detail = res?.data || res?.receipt;
+      if (detail) {
+        setSelectedReceipt(detail);
         setIsPrintOpen(true);
       }
     } catch (err) {
-      toast.error('Không thể tải phiếu để in');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể tải phiếu để in';
+      toast.error(errorMsg);
     }
   };
 
@@ -481,10 +517,10 @@ export const ManagePurchaseReceiptsPage = () => {
       let res;
       if (formMode === 'EDIT' && editingReceiptId) {
         res = await updateReceipt(editingReceiptId, submitData);
-        toast.success(res.message || 'Cập nhật phiếu nhập thành công');
+        toast.success(res?.message || 'Cập nhật phiếu nhập thành công');
       } else {
         res = await createReceipt(submitData);
-        toast.success(res.message || 'Tạo phiếu nhập thành công');
+        toast.success(res?.message || 'Tạo phiếu nhập thành công');
       }
 
       setIsFormOpen(false);
@@ -492,7 +528,12 @@ export const ManagePurchaseReceiptsPage = () => {
       fetchSummary();
     } catch (err) {
       console.error('Lỗi khi lưu phiếu nhập:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi lưu phiếu nhập');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Có lỗi xảy ra khi lưu phiếu nhập';
+      toast.error(errorMsg);
     } finally {
       setSubmitting(false);
     }
@@ -506,15 +547,21 @@ export const ManagePurchaseReceiptsPage = () => {
     const receiptId = receipt.purchase_receipt_id || receipt.receipt_id;
     try {
       const res = await confirmReceipt(receiptId);
-      toast.success(res.message || 'Xác nhận nhập kho thành công!');
+      toast.success(res?.message || 'Xác nhận nhập kho thành công!');
       fetchReceipts();
       fetchSummary();
       const currentSelectedId = selectedReceipt ? (selectedReceipt.purchase_receipt_id || selectedReceipt.receipt_id) : null;
       if (isDetailOpen && currentSelectedId === receiptId) {
-        setSelectedReceipt(res.receipt);
+        const detail = res?.data || res?.receipt;
+        if (detail) setSelectedReceipt(detail);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Không thể xác nhận phiếu nhập');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể xác nhận phiếu nhập';
+      toast.error(errorMsg);
     }
   };
 
@@ -533,13 +580,18 @@ export const ManagePurchaseReceiptsPage = () => {
       const res = await cancelReceipt(receiptId, {
         note: cancelNote || undefined,
       });
-      toast.success(res.message || 'Đã hủy phiếu nhập');
+      toast.success(res?.message || 'Đã hủy phiếu nhập');
       setIsCancelOpen(false);
       fetchReceipts();
       fetchSummary();
       if (isDetailOpen) setIsDetailOpen(false);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Lỗi khi hủy phiếu nhập');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Lỗi khi hủy phiếu nhập';
+      toast.error(errorMsg);
     } finally {
       setSubmitting(false);
     }
@@ -557,13 +609,18 @@ export const ManagePurchaseReceiptsPage = () => {
     const receiptId = selectedReceipt.purchase_receipt_id || selectedReceipt.receipt_id;
     try {
       const res = await deleteReceipt(receiptId);
-      toast.success(res.message || 'Đã xóa phiếu nhập');
+      toast.success(res?.message || 'Đã xóa phiếu nhập');
       setIsDeleteOpen(false);
       fetchReceipts();
       fetchSummary();
       if (isDetailOpen) setIsDetailOpen(false);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Không thể xóa phiếu nhập');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể xóa phiếu nhập';
+      toast.error(errorMsg);
     } finally {
       setSubmitting(false);
     }

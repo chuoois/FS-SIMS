@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OrdersPage } from '../pages/sale-pages/OrdersPage';
 import * as saleOrderService from '../services/saleOrderService';
+import toast from 'react-hot-toast';
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', () => ({
@@ -102,6 +103,40 @@ describe('OrdersPage Component', () => {
       expect(screen.getByText('ORD-20261124-0002')).toBeInTheDocument();
       expect(screen.getByText('Hoàng Lan Anh')).toBeInTheDocument();
     });
+
+    expect(screen.queryByRole('button', { name: /Đang giao/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Đã hủy/i })).not.toBeInTheDocument();
+  });
+
+  it('does not display CANCELLED orders even if present in API response', async () => {
+    saleOrderService.getOrders.mockResolvedValueOnce({
+      data: [
+        ...mockOrders,
+        {
+          orderId: 109,
+          orderCode: 'ORD-20261124-0009',
+          contactName: 'Đơn Hủy Cũ',
+          contactPhone: '0900111999',
+          orderType: 'CUSTOM',
+          totalAmount: 10000000,
+          depositAmount: 3000000,
+          paidAmount: 3000000,
+          remainingAmount: 7000000,
+          status: 'CANCELLED',
+          items: [],
+        },
+      ],
+      pagination: { currentPage: 1, totalPages: 1, totalItems: 2, itemsPerPage: 10 },
+    });
+
+    render(<OrdersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261124-0001')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByText('ORD-20261124-0009')).not.toBeInTheDocument();
+    expect(screen.queryByText('Đơn Hủy Cũ')).not.toBeInTheDocument();
   });
 
   it('filters orders when clicking a status tab', async () => {
@@ -142,7 +177,7 @@ describe('OrdersPage Component', () => {
     });
   });
 
-  it('navigates to create order page on clicking Tạo đơn tại quầy', async () => {
+    it('navigates to create order page on clicking Tạo đơn tại quầy', async () => {
     render(<OrdersPage />);
     const user = userEvent.setup();
 
@@ -150,5 +185,99 @@ describe('OrdersPage Component', () => {
     await user.click(createBtn);
 
     expect(mockNavigate).toHaveBeenCalledWith('/sale/create-order');
+  });
+
+  it('opens settlement modal for order with remaining deposit balance and completes order after confirmation', async () => {
+    const unpaidDeliveringOrder = {
+      ...mockOrders[0],
+      orderId: 103,
+      orderCode: 'ORD-20261124-0003',
+      status: 'DELIVERING',
+      totalAmount: 18500000,
+      depositAmount: 5000000,
+      paidAmount: 5000000,
+      remainingAmount: 13500000,
+    };
+    saleOrderService.getOrders.mockResolvedValueOnce({
+      data: [unpaidDeliveringOrder],
+      pagination: { currentPage: 1, totalPages: 1, totalItems: 1, itemsPerPage: 10 },
+    });
+    saleOrderService.completeOrderDelivery.mockResolvedValueOnce({
+      status: 200,
+      data: {
+        ...unpaidDeliveringOrder,
+        status: 'COMPLETED',
+        paidAmount: 18500000,
+        remainingAmount: 0,
+      },
+    });
+
+    render(<OrdersPage />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261124-0003')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Hoàn tất/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: /Hoàn tất đơn hàng ORD-20261124-0003/i })
+      ).toBeInTheDocument();
+    });
+
+    const submitBtn = screen.getByRole('button', { name: /Xác nhận tất toán & Hoàn tất/i });
+    expect(submitBtn).toBeDisabled();
+
+    await user.type(
+      screen.getByLabelText(/Ghi chú tất toán/i),
+      'Khách thanh toán đủ khi nhận hàng'
+    );
+    await user.click(screen.getByRole('checkbox'));
+    expect(submitBtn).toBeEnabled();
+
+    await user.click(submitBtn);
+
+    await waitFor(() => {
+      expect(saleOrderService.completeOrderDelivery).toHaveBeenCalledWith(103, {
+        settleRemaining: true,
+        paymentNote: 'Khách thanh toán đủ khi nhận hàng',
+      });
+      expect(toast.success).toHaveBeenCalledWith(
+        'Đã tất toán phần còn lại và hoàn tất đơn hàng!'
+      );
+    });
+  });
+
+  it('completes fully paid order directly from settlement modal and handles error', async () => {
+    saleOrderService.completeOrderDelivery.mockRejectedValueOnce({
+      response: { data: { message: 'Không thể hoàn tất đơn hàng lúc này.' } },
+    });
+
+    render(<OrdersPage />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261124-0002')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Hoàn tất/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Đơn hàng đã thanh toán đủ 100%/i)).toBeInTheDocument();
+    });
+
+    const confirmBtn = screen.getByRole('button', { name: /Xác nhận hoàn tất đơn/i });
+    expect(confirmBtn).toBeEnabled();
+    await user.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(saleOrderService.completeOrderDelivery).toHaveBeenCalledWith(102, {
+        settleRemaining: true,
+        paymentNote: undefined,
+      });
+      expect(toast.error).toHaveBeenCalledWith('Không thể hoàn tất đơn hàng lúc này.');
+    });
   });
 });

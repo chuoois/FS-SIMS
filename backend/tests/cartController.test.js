@@ -64,7 +64,7 @@ describe('cartController', () => {
     jest.clearAllMocks();
     next = jest.fn();
     findOrCreateCart.mockResolvedValue(cart);
-    getCartItems.mockResolvedValue([{ cartItem, product }]);
+    getCartItems.mockResolvedValue([{ cartItem, product, availableQuantity: 4 }]);
     addProductToCart.mockResolvedValue(cart);
     updateCartItemQuantity.mockResolvedValue(cart);
     removeCartItem.mockResolvedValue(cart);
@@ -88,7 +88,7 @@ describe('cartController', () => {
           items: [{
             cartItemId: 5,
             quantity: 2,
-            product: productDTO,
+            product: { ...productDTO, stockQuantity: 4 },
             lineTotal: 31,
           }],
           itemCount: 2,

@@ -3,11 +3,14 @@ import { ExternalLink, FileText, RotateCw, Trash2 } from 'lucide-react';
 export function isOwnerDesignImage(img) {
   if (!img) return false;
   if (typeof img === 'string') return img.includes('design_files');
+  const url = img.imageUrl || img.image_url || img.url || '';
   return Boolean(
     img.imageType === 'OWNER_DESIGN' ||
       img.isOwnerDesign ||
+      String(img.image_type || img.imageType || '').toUpperCase() === 'DESIGN' ||
       (typeof img.createdBy === 'string' && img.createdBy.toUpperCase().includes('OWNER')) ||
-      (typeof img.imageUrl === 'string' && img.imageUrl.includes('design_files'))
+      (typeof img.createby === 'string' && img.createby.toUpperCase().includes('OWNER')) ||
+      (typeof url === 'string' && url.includes('design_files'))
   );
 }
 
@@ -16,7 +19,7 @@ export function normalizeImage(img) {
   if (typeof img === 'string') return { imageUrl: img };
   return {
     ...img,
-    imageUrl: img.imageUrl || img.url || '',
+    imageUrl: img.imageUrl || img.image_url || img.url || '',
   };
 }
 

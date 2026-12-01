@@ -7,6 +7,7 @@ import {
   formatDateTimeVN,
   formatNumber,
   formatPhoneNumber,
+  formatOrderDisplayNote,
   formatCurrency,
   formatVnd,
   formatDate,
@@ -136,6 +137,25 @@ describe('formatters utility module', () => {
     it('returns fallback for empty phone', () => {
       expect(formatPhoneNumber(null)).toBe('—');
       expect(formatPhoneNumber('')).toBe('—');
+    });
+  });
+
+  describe('formatOrderDisplayNote', () => {
+    it('strips [Ảnh nghiệm thu] URLs and hides internal workshop tags when requested', () => {
+      const messy =
+        '[Ảnh nghiệm thu]: https://res.cloudinary.com/doevh5tms/image/upload/v1/a.png, https://res.cloudinary.com/doevh5tms/image/upload/v1/b.png [Nghiệm thu KHÔNG ĐẠT - 30/11/2026]: Lỗi [Ảnh nghiệm thu]: https://res.cloudinary.com/doevh5tms/image/upload/v1/c.png';
+
+      expect(formatOrderDisplayNote(messy)).toBe('[Nghiệm thu KHÔNG ĐẠT - 30/11/2026]: Lỗi');
+      expect(formatOrderDisplayNote(messy, { hideInternalTags: true })).toBe('');
+    });
+
+    it('keeps real user note while removing internal tags and leftover Cloudinary URLs', () => {
+      const mixed =
+        'Giao giờ hành chính\nhttps://res.cloudinary.com/doevh5tms/image/upload/v1/stale.png\n[PRODUCTION_DONE - 30/11/2026]: Xong\n[Nghiệm thu KHÔNG ĐẠT - 30/11/2026]: Trầy cạnh';
+      expect(formatOrderDisplayNote(mixed)).toBe(
+        'Giao giờ hành chính\n[Nghiệm thu KHÔNG ĐẠT - 30/11/2026]: Trầy cạnh'
+      );
+      expect(formatOrderDisplayNote(mixed, { hideInternalTags: true })).toBe('Giao giờ hành chính');
     });
   });
 

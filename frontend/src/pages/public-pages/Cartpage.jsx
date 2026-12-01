@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Minus, Plus, RefreshCw, X } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -123,13 +123,21 @@ const QtyStepper = ({ name, value, max, disabled, onChange }) => {
   );
 };
 
-const CartItem = ({ item, busy, onQty, onRemove }) => {
+const CartItem = ({ item, busy, selected, selectable, onSelect, onQty, onRemove }) => {
   const product = item.product;
   const maxQuantity = Math.max(0, Number(product.stockQuantity) || 0);
   const detailHref = `/products/${product.productId}`;
 
   return (
-    <li className="group grid grid-cols-[96px_minmax(0,1fr)] gap-4 border-b border-stone-200 py-6 sm:grid-cols-[140px_minmax(0,1fr)_auto] sm:items-center sm:gap-6">
+    <li className="group grid grid-cols-[24px_80px_minmax(0,1fr)] gap-3 border-b border-stone-200 py-6 sm:grid-cols-[24px_120px_minmax(0,1fr)_auto] sm:items-center sm:gap-6">
+      <input
+        type="checkbox"
+        checked={selected}
+        disabled={!selectable || busy}
+        onChange={(event) => onSelect(product.productId, event.target.checked)}
+        aria-label={`Chọn ${product.productName}`}
+        className={`size-4 accent-stone-900 disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
+      />
       <Link to={detailHref} aria-label={`Xem ${product.productName}`} className="block overflow-hidden bg-stone-100">
         <Photo
           src={product.imageUrl}
@@ -173,9 +181,9 @@ const CartItem = ({ item, busy, onQty, onRemove }) => {
           )}
         </div>
 
-        {maxQuantity > 0 && item.quantity > maxQuantity && (
+        {item.quantity > maxQuantity && (
           <p className="mt-2 text-xs text-red-600">
-            Kho chỉ còn {maxQuantity} sản phẩm. Vui lòng cập nhật số lượng.
+            Sản phẩm tạm hết hàng.
           </p>
         )}
 
@@ -187,13 +195,10 @@ const CartItem = ({ item, busy, onQty, onRemove }) => {
             disabled={busy || maxQuantity === 0}
             onChange={(quantity) => onQty(product.productId, quantity)}
           />
-          <span className="text-[11px] text-stone-500">
-            {maxQuantity > 0 ? `Còn ${maxQuantity} sản phẩm` : 'Tạm hết hàng'}
-          </span>
         </div>
       </div>
 
-      <p className="col-span-2 text-right text-[13px] font-bold text-stone-900 sm:col-span-1 sm:min-w-[130px]">
+      <p className="col-span-2 col-start-2 text-right text-[13px] font-bold text-stone-900 sm:col-span-1 sm:col-start-auto sm:min-w-[130px]">
         {formatVnd(item.lineTotal)}
       </p>
     </li>
@@ -238,7 +243,6 @@ export const CartPage = () => {
   const {
     items,
     itemCount,
-    subtotal,
     loading,
     error,
     refreshCart,
@@ -247,8 +251,10 @@ export const CartPage = () => {
     submitRequest,
   } = useCart();
   const [busyProductId, setBusyProductId] = useState(null);
+  const [selectedProductIds, setSelectedProductIds] = useState([]);
   const [isRequestFormOpen, setIsRequestFormOpen] = useState(false);
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+  const selectAllRef = useRef(null);
   const [requestForm, setRequestForm] = useState({
     contactName: '',
     contactPhone: '',
@@ -264,6 +270,58 @@ export const CartPage = () => {
       deliveryAddress: current.deliveryAddress || user?.address || '',
     }));
   }, [user]);
+
+  const selectableItems = items.filter((item) => {
+    const availableQuantity = Number(item.product.stockQuantity);
+    const productId = Number(item.product.productId);
+    return Number.isFinite(availableQuantity)
+      && availableQuantity > 0
+      && item.quantity <= availableQuantity
+      && Number.isInteger(productId)
+      && productId > 0;
+  });
+  const selectedItems = selectableItems.filter((item) =>
+    selectedProductIds.includes(Number(item.product.productId))
+  );
+  const allSelectableSelected = selectableItems.length > 0
+    && selectedItems.length === selectableItems.length;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = selectedItems.length > 0
+        && selectedItems.length < selectableItems.length;
+    }
+  }, [selectedItems.length, selectableItems.length]);
+
+  useEffect(() => {
+    const selectableIds = new Set(items
+      .filter((item) => {
+        const availableQuantity = Number(item.product.stockQuantity);
+        const productId = Number(item.product.productId);
+        return Number.isFinite(availableQuantity)
+          && availableQuantity > 0
+          && item.quantity <= availableQuantity
+          && Number.isInteger(productId)
+          && productId > 0;
+      })
+      .map((item) => Number(item.product.productId)));
+    setSelectedProductIds((current) => current.filter((id) => selectableIds.has(id)));
+  }, [items]);
+
+  const selectItem = (productId, checked) => {
+    const normalizedProductId = Number(productId);
+    setSelectedProductIds((current) => (
+      checked
+        ? [...new Set([...current, normalizedProductId])]
+        : current.filter((id) => id !== normalizedProductId)
+    ));
+  };
+
+  const selectAllItems = (checked) => {
+    setSelectedProductIds(checked
+      ? selectableItems.map((item) => Number(item.product.productId))
+      : []);
+  };
 
   const changeQuantity = async (productId, quantity) => {
     setBusyProductId(productId);
@@ -300,11 +358,20 @@ export const CartPage = () => {
     event.preventDefault();
     setIsSubmittingRequest(true);
     try {
-      const request = await submitRequest(requestForm);
-      toast.success(`Đã gửi yêu cầu ${request.requestCode} cho nhân viên bán hàng.`);
+      const request = await submitRequest(
+        requestForm,
+        selectedItems.map((item) => Number(item.product.productId))
+      );
+      const totalMessage = request.totalAmount == null
+        ? ''
+        : ` Tổng giá sản phẩm: ${formatVnd(request.totalAmount)}.`;
+      toast.success(
+        `Đã gửi yêu cầu ${request.requestCode} cho nhân viên bán hàng.${totalMessage}`
+      );
+      setSelectedProductIds([]);
       setIsRequestFormOpen(false);
     } catch (requestError) {
-      toast.error(requestError.response?.data?.message || 'Không thể gửi yêu cầu mua hàng.');
+      toast.error(requestError.response?.data?.detail || requestError.response?.data?.message || 'Không thể gửi yêu cầu mua hàng.');
     } finally {
       setIsSubmittingRequest(false);
     }
@@ -355,17 +422,35 @@ export const CartPage = () => {
     }
 
     return (
-      <ul>
-        {items.map((item) => (
-          <CartItem
-            key={item.product.productId}
-            item={item}
-            busy={isSubmittingRequest || busyProductId === item.product.productId}
-            onQty={changeQuantity}
-            onRemove={deleteItem}
-          />
-        ))}
-      </ul>
+      <>
+        <div className="mb-4 flex items-center border-b border-stone-200 pb-4">
+          <label className="inline-flex items-center gap-2 text-[13px] text-stone-700">
+            <input
+              ref={selectAllRef}
+              type="checkbox"
+              checked={allSelectableSelected}
+              disabled={selectableItems.length === 0 || isSubmittingRequest}
+              onChange={(event) => selectAllItems(event.target.checked)}
+              className={`size-4 accent-stone-900 disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
+            />
+            Chọn tất cả sản phẩm hợp lệ
+          </label>
+        </div>
+        <ul>
+          {items.map((item) => (
+            <CartItem
+              key={item.product.productId}
+              item={item}
+              busy={isSubmittingRequest || busyProductId === item.product.productId}
+              selected={selectedProductIds.includes(Number(item.product.productId))}
+              selectable={selectableItems.includes(item)}
+              onSelect={selectItem}
+              onQty={changeQuantity}
+              onRemove={deleteItem}
+            />
+          ))}
+        </ul>
+      </>
     );
   };
 
@@ -421,12 +506,14 @@ export const CartPage = () => {
 
               <dl className="grid gap-3 text-[14px] text-stone-700">
                 <div className="flex justify-between gap-4">
-                  <dt>Tạm tính</dt>
-                  <dd className="font-bold text-stone-900">{formatVnd(subtotal)}</dd>
+                  <dt>Sản phẩm đã chọn</dt>
+                  <dd className="font-bold text-stone-900">{selectedItems.length}</dd>
                 </div>
                 <div className="flex justify-between gap-4 border-t border-stone-200 pt-4 text-[15px]">
-                  <dt className="font-bold text-stone-900">Tổng cộng</dt>
-                  <dd className="font-bold text-stone-900">{formatVnd(subtotal)}</dd>
+                  <dt className="font-bold text-stone-900">Tổng tiền đã chọn</dt>
+                  <dd className="font-bold text-stone-900">
+                    {formatVnd(selectedItems.reduce((sum, item) => sum + Number(item.lineTotal), 0))}
+                  </dd>
                 </div>
               </dl>
 
@@ -444,18 +531,26 @@ export const CartPage = () => {
               {!isRequestFormOpen ? (
                 <button
                   type="button"
+                  disabled={selectedItems.length === 0 || isSubmittingRequest}
                   onClick={() => setIsRequestFormOpen(true)}
                   className={`mt-5 w-full ${primaryBtn}`}
                 >
-                  Gửi yêu cầu cho sale
+                  Gửi yêu cầu cho cửa hàng
                 </button>
               ) : (
                 <form className="mt-5 grid gap-4" onSubmit={handleRequestSubmit}>
-                  <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] text-stone-900">
-                    Thông tin để nhân viên liên hệ
-                  </h3>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] text-stone-900">
+                      Thông tin để nhân viên liên hệ
+                    </h3>
+                    <p className="text-xs text-stone-600">
+                      <span className="text-[var(--color-danger)]">(*)</span> là bắt buộc
+                    </p>
+                  </div>
                   <label className="grid gap-1.5 text-[12px] font-medium text-stone-700">
-                    Họ và tên
+                    <span className="whitespace-nowrap">
+                      Họ và tên <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
+                    </span>
                     <input
                       required
                       maxLength={150}
@@ -467,7 +562,9 @@ export const CartPage = () => {
                     />
                   </label>
                   <label className="grid gap-1.5 text-[12px] font-medium text-stone-700">
-                    Số điện thoại
+                    <span className="whitespace-nowrap">
+                      Số điện thoại <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
+                    </span>
                     <input
                       required
                       type="tel"
@@ -480,8 +577,11 @@ export const CartPage = () => {
                     />
                   </label>
                   <label className="grid gap-1.5 text-[12px] font-medium text-stone-700">
-                    Địa chỉ giao hàng (không bắt buộc)
+                    <span className="whitespace-nowrap">
+                      Địa chỉ giao hàng <span className="text-[var(--color-danger)]" aria-hidden="true">(*)</span>
+                    </span>
                     <input
+                      required
                       maxLength={255}
                       value={requestForm.deliveryAddress}
                       onChange={(event) =>
@@ -503,7 +603,7 @@ export const CartPage = () => {
                   </label>
                   <button
                     type="submit"
-                    disabled={isSubmittingRequest || busyProductId !== null}
+                    disabled={isSubmittingRequest || busyProductId !== null || selectedItems.length === 0}
                     className={`w-full ${primaryBtn}`}
                   >
                     {isSubmittingRequest ? 'Đang gửi yêu cầu...' : 'Xác nhận gửi yêu cầu'}

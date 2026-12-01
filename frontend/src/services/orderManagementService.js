@@ -25,15 +25,6 @@ export async function getOrderDetail(id) {
 }
 
 /**
- * Hủy đơn hàng
- * @param {number|string} id
- */
-export async function cancelOrder(id) {
-  const response = await api.post(`/order-management/${id}/cancel`);
-  return response.data;
-}
-
-/**
  * Cập nhật trạng thái đơn hàng (Owner)
  * @param {number|string} id
  * @param {{ status: string }} data
@@ -71,6 +62,14 @@ export async function getOwnerRequestById(id) {
  */
 export async function reviewOwnerRequest(id, payload) {
   const response = await api.post(`/order-management/owner/requests/${id}/review`, payload);
+  return response.data;
+}
+
+/**
+ * 7b. Owner hủy yêu cầu khách hàng (chuyển sang CANCELLED)
+ */
+export async function cancelOwnerRequest(id, payload = {}) {
+  const response = await api.post(`/order-management/owner/requests/${id}/cancel`, payload);
   return response.data;
 }
 
@@ -129,15 +128,7 @@ export async function leaderAcceptOrder(orderId, payload = {}) {
 }
 
 /**
- * 13. Tổ trưởng cập nhật tiến độ sản xuất
- */
-export async function leaderUpdateProgress(orderId, payload = {}) {
-  const response = await api.post(`/order-management/leader/orders/${orderId}/progress`, payload);
-  return response.data;
-}
-
-/**
- * 14. Tổ trưởng gửi yêu cầu nghiệm thu lên Owner
+ * 13. Tổ trưởng gửi yêu cầu nghiệm thu lên Owner
  */
 export async function leaderSubmitInspection(orderId, payload = {}) {
   const response = await api.post(`/order-management/leader/orders/${orderId}/submit-inspection`, payload);
@@ -157,8 +148,6 @@ export async function uploadInspectionImages(files) {
   } else if (files) {
     formData.append('images', files);
   }
-  const response = await api.post('/order-management/upload-inspection-image', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
+  const response = await api.post('/order-management/upload-inspection-image', formData);
   return response.data;
 }

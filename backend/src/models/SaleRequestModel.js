@@ -12,6 +12,7 @@ const { OrderRequestImage } = require('./OrderRequestImageModel');
 const { UserAccount } = require('./userAccount.model');
 const { Contract } = require('./ContractModel');
 const { ContractItem } = require('./ContractItemModel');
+const { Product } = require('./ProductModel');
 
 // Setup associations (guard to avoid re-define)
 if (!OrderRequest.associations || !OrderRequest.associations.items) {
@@ -227,6 +228,16 @@ async function convertRequestToContract({
       err.statusCode = 409;
       throw err;
     }
+    if (request.status === 'CANCELLED') {
+      const err = new Error('Yêu cầu đã bị hủy, không thể chuyển thành hợp đồng.');
+      err.statusCode = 409;
+      throw err;
+    }
+    if (request.order_type === 'CUSTOM' && request.status !== 'CONFIRMED') {
+      const err = new Error('Yêu cầu thiết kế riêng cần được Chủ xưởng chốt giá cuối cùng trước khi lập hợp đồng.');
+      err.statusCode = 409;
+      throw err;
+    }
 
     const itemsToProcess = (Array.isArray(items) && items.length > 0)
       ? items
@@ -249,11 +260,37 @@ async function convertRequestToContract({
       throw err;
     }
 
-    // Tính tổng tiền từ các item
-    const totalAmount = itemsToProcess.reduce((sum, item) => {
-      const price = Number(item.unit_price ?? item.unitPrice) || 0;
-      const qty = Number(item.quantity) || 1;
-      return sum + price * qty;
+    // Chuẩn hóa danh sách items & đơn giá (với CUSTOM: ưu tiên đơn giá đã được Chủ xưởng chốt cuối)
+    const normalizedContractItems = itemsToProcess.map((item) => {
+      const productId = item.product_id || item.productId || null;
+      const hasProductId = Boolean(productId);
+      const reqItemId = item.request_item_id || item.requestItemId || null;
+
+      const orig = (request.items || []).find((ri) => {
+        const riId = ri.request_item_id || ri.requestItemId;
+        const riPid = ri.product_id || ri.productId;
+        return (reqItemId && String(riId) === String(reqItemId)) ||
+          (productId && String(riPid) === String(productId));
+      });
+
+      const resolvedUnitPrice =
+        request.order_type === 'CUSTOM' && orig && Number(orig.unit_price) > 0
+          ? Number(orig.unit_price)
+          : (Number(item.unit_price ?? item.unitPrice) || 0);
+
+      if (request.order_type === 'CUSTOM' && resolvedUnitPrice <= 0) {
+        const err = new Error('Mọi sản phẩm trong yêu cầu thiết kế riêng phải có đơn giá chốt (> 0) trước khi lập hợp đồng.');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      return { item, orig, productId, hasProductId, reqItemId, resolvedUnitPrice };
+    });
+
+    // Tính tổng tiền từ các item đã chuẩn hóa
+    const totalAmount = normalizedContractItems.reduce((sum, entry) => {
+      const qty = Number(entry.item.quantity) || 1;
+      return sum + entry.resolvedUnitPrice * qty;
     }, 0);
 
     // Quy tắc đặt cọc
@@ -292,19 +329,7 @@ async function convertRequestToContract({
     }, { transaction });
 
     // Tạo contract items
-    const contractItemsData = itemsToProcess.map((item) => {
-      const productId = item.product_id || item.productId || null;
-      const hasProductId = Boolean(productId);
-      const reqItemId = item.request_item_id || item.requestItemId || null;
-
-      // Tìm thông tin gốc từ order_request_item nếu có
-      const orig = (request.items || []).find((ri) => {
-        const riId = ri.request_item_id || ri.requestItemId;
-        const riPid = ri.product_id || ri.productId;
-        return (reqItemId && String(riId) === String(reqItemId)) ||
-          (productId && String(riPid) === String(productId));
-      });
-
+    const contractItemsData = normalizedContractItems.map(({ item, orig, productId, hasProductId, reqItemId, resolvedUnitPrice }) => {
       const len = item.length_cm ?? item.lengthCm ?? orig?.length_cm ?? orig?.lengthCm ?? null;
       const wid = item.width_cm ?? item.widthCm ?? orig?.width_cm ?? orig?.widthCm ?? null;
       const hei = item.height_cm ?? item.heightCm ?? orig?.height_cm ?? orig?.heightCm ?? null;
@@ -322,7 +347,7 @@ async function convertRequestToContract({
         width_cm: wid != null ? Number(wid) : null,
         height_cm: hei != null ? Number(hei) : null,
         quantity: Number(item.quantity) || 1,
-        unit_price: Number(item.unit_price ?? item.unitPrice) || 0,
+        unit_price: resolvedUnitPrice,
         description: item.description || orig?.description || null,
         createby: createBy,
       };
@@ -590,9 +615,10 @@ async function createSalesOrderRequest({
 }
 
 /**
- * Sales cập nhật đơn đặt hàng thiết kế (khi Owner yêu cầu sửa REQUEST_CHANGE hoặc PENDING)
+ * Sales cập nhật đơn đặt hàng thiết kế (chỉ áp dụng cho CUSTOM trước khi Chủ xưởng duyệt/chốt thiết kế: PENDING, DESIGNING, REQUEST_CHANGE)
  */
 async function updateSalesOrderRequest(requestId, {
+  customerAccountId,
   contactName,
   contactPhone,
   contactEmail,
@@ -611,15 +637,31 @@ async function updateSalesOrderRequest(requestId, {
   try {
     const request = await OrderRequest.findByPk(requestId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!request) {
-      throw new Error('Không tìm thấy yêu cầu thiết kế.');
+      const err = new Error('Không tìm thấy yêu cầu thiết kế.');
+      err.statusCode = 404;
+      throw err;
     }
 
-    if (request.status !== 'PENDING' && request.status !== 'REQUEST_CHANGE') {
-      throw new Error(`Không thể chỉnh sửa yêu cầu ở trạng thái "${request.status}". Chỉ cho phép sửa khi Chờ duyệt (PENDING) hoặc Cần chỉnh sửa (REQUEST_CHANGE).`);
+    if (request.order_type !== 'CUSTOM') {
+      const err = new Error('Chỉ cho phép chỉnh sửa yêu cầu đặt đóng theo yêu cầu (CUSTOM).');
+      err.statusCode = 400;
+      throw err;
     }
 
-    // Cập nhật thông tin chính và đổi lại PENDING để Owner duyệt lại
+    const EDITABLE_STATUSES = ['PENDING', 'DESIGNING', 'REQUEST_CHANGE'];
+    if (!EDITABLE_STATUSES.includes(request.status)) {
+      const err = new Error(
+        `Không thể chỉnh sửa yêu cầu ở trạng thái "${request.status}". Chỉ cho phép sửa trước khi Chủ xưởng duyệt hoặc gửi bản vẽ.`
+      );
+      err.statusCode = 409;
+      throw err;
+    }
+
+    // Giữ trạng thái DESIGNING cho luồng Chủ xưởng duyệt thiết kế (trừ khi đang PENDING từ nguồn ngoài)
+    const nextStatus = request.status === 'PENDING' ? 'PENDING' : 'DESIGNING';
+
     await request.update({
+      customer_account_id: customerAccountId !== undefined ? customerAccountId : request.customer_account_id,
       contact_name: contactName || request.contact_name,
       contact_phone: contactPhone || request.contact_phone,
       contact_email: contactEmail !== undefined ? contactEmail : request.contact_email,
@@ -629,7 +671,7 @@ async function updateSalesOrderRequest(requestId, {
       budget_min: budgetMin !== undefined ? budgetMin : request.budget_min,
       budget_max: budgetMax !== undefined ? budgetMax : request.budget_max,
       expected_date: expectedDate !== undefined ? expectedDate : request.expected_date,
-      status: 'PENDING',
+      status: nextStatus,
       reject_reason: null,
       modifieby: updatedBy || null,
     }, { transaction });
@@ -659,9 +701,12 @@ async function updateSalesOrderRequest(requestId, {
       }
     }
 
-    // Cập nhật images nếu truyền lên
+    // Cập nhật ảnh tham khảo (chỉ thay thế ảnh REFERENCE, bảo toàn ảnh DESIGN nếu có)
     if ((images && Array.isArray(images)) || (items && Array.isArray(items))) {
-      await OrderRequestImage.destroy({ where: { request_id: requestId }, transaction });
+      await OrderRequestImage.destroy({
+        where: { request_id: requestId, image_type: 'REFERENCE' },
+        transaction,
+      });
 
       const allImagesToCreate = [];
 
@@ -677,6 +722,7 @@ async function updateSalesOrderRequest(requestId, {
                   request_id: requestId,
                   request_item_id: targetItemId,
                   image_url: url.trim().length > 255 ? url.trim().substring(0, 255) : url.trim(),
+                  image_type: 'REFERENCE',
                   sort_order: (typeof img === 'object' && img.sortOrder !== undefined) ? img.sortOrder : imgIdx,
                   createby: updatedBy || 'Sales',
                 });
@@ -710,6 +756,7 @@ async function updateSalesOrderRequest(requestId, {
               request_id: requestId,
               request_item_id: targetItemId,
               image_url: cleanUrl,
+              image_type: 'REFERENCE',
               sort_order: (typeof img === 'object' && img.sortOrder !== undefined) ? img.sortOrder : idx,
               createby: updatedBy || 'Sales',
             });
@@ -730,20 +777,141 @@ async function updateSalesOrderRequest(requestId, {
   }
 }
 
+async function cancelOrderRequest(requestId, { reason, cancelledBy } = {}) {
+  const transaction = await sequelize.transaction();
+  try {
+    const request = await OrderRequest.findByPk(requestId, {
+      include: [{ model: OrderRequestItem, as: 'items' }],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!request) {
+      const err = new Error('Không tìm thấy yêu cầu khách hàng.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    if (request.status === 'CANCELLED') {
+      const err = new Error('Yêu cầu này đã được hủy trước đó.');
+      err.statusCode = 409;
+      throw err;
+    }
+    if (request.status === 'REJECTED') {
+      const err = new Error('Không thể hủy yêu cầu đã bị từ chối.');
+      err.statusCode = 409;
+      throw err;
+    }
+    if (request.status === 'CONVERTED') {
+      const err = new Error('Không thể hủy yêu cầu đã chuyển thành hợp đồng đã ký hoặc đơn hàng.');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const linkedContract = await Contract.findOne({
+      where: { request_id: requestId },
+      include: [{ model: ContractItem, as: 'items' }],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (linkedContract) {
+      if (linkedContract.status === 'SIGNED') {
+        const err = new Error('Không thể hủy yêu cầu vì hợp đồng liên kết đã được ký kết.');
+        err.statusCode = 409;
+        throw err;
+      }
+
+      const CustomerOrderModel = sequelize.models?.CustomerOrder;
+      if (CustomerOrderModel && typeof CustomerOrderModel.findOne === 'function') {
+        const linkedOrder = await CustomerOrderModel.findOne({
+          where: { contract_id: linkedContract.contract_id },
+          transaction,
+        });
+        if (linkedOrder) {
+          const err = new Error('Không thể hủy yêu cầu vì đã phát sinh đơn hàng liên kết.');
+          err.statusCode = 409;
+          throw err;
+        }
+      }
+
+      if (linkedContract.status === 'DRAFT') {
+        await linkedContract.update(
+          {
+            status: 'CANCELLED',
+            modifieby: cancelledBy || null,
+          },
+          { transaction }
+        );
+      }
+    }
+
+    // Nhả lại số lượng giữ chỗ (hold_quantity) từ hợp đồng DRAFT (nếu có) hoặc từ các món của yêu cầu
+    const itemsToRelease =
+      linkedContract && Array.isArray(linkedContract.items) && linkedContract.items.length > 0
+        ? linkedContract.items
+        : request.items || [];
+
+    const releaseQtyByProduct = new Map();
+    for (const item of itemsToRelease) {
+      const pid = item.product_id;
+      const qty = Number(item.quantity) || 0;
+      if (pid && qty > 0) {
+        releaseQtyByProduct.set(Number(pid), (releaseQtyByProduct.get(Number(pid)) || 0) + qty);
+      }
+    }
+
+    for (const [productId, qty] of releaseQtyByProduct.entries()) {
+      const prod = await Product.findByPk(productId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (prod && Number(prod.hold_quantity) > 0) {
+        const releaseQty = Math.min(Number(prod.hold_quantity), qty);
+        await prod.decrement('hold_quantity', { by: releaseQty, transaction });
+      }
+    }
+
+    const updateData = {
+      status: 'CANCELLED',
+      modifieby: cancelledBy || null,
+    };
+    if (reason && String(reason).trim()) {
+      updateData.reject_reason = String(reason).trim().slice(0, 500);
+    }
+
+    await request.update(updateData, { transaction });
+    await transaction.commit();
+
+    return findRequestById(requestId);
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
 /**
  * Owner đánh giá / duyệt / chốt thiết kế
  * - action = 'REQUEST_CHANGE': yêu cầu Sales chỉnh sửa lại bản vẽ/thông số
  * - action = 'REJECT': từ chối yêu cầu
+ * - action = 'CANCEL': hủy yêu cầu
  * - action = 'APPROVE': duyệt sơ bộ
  * - action = 'FINALIZE_DESIGN': CHỐT THIẾT KẾ CUỐI CÙNG (Khóa bản vẽ, đủ điều kiện lập hợp đồng)
  */
 async function reviewOrderRequest(requestId, action, { reason, note, reviewedBy } = {}) {
+  if (action === 'CANCEL' || action === 'CANCELLED') {
+    return cancelOrderRequest(requestId, {
+      reason: reason || note,
+      cancelledBy: reviewedBy,
+    });
+  }
+
   const request = await OrderRequest.findByPk(requestId);
   if (!request) {
     throw new Error('Không tìm thấy yêu cầu thiết kế.');
   }
 
-  const validActions = ['REQUEST_CHANGE', 'REJECT', 'APPROVE', 'CONFIRM', 'FINALIZE_DESIGN'];
+  const validActions = ['REQUEST_CHANGE', 'REJECT', 'CANCEL', 'APPROVE', 'CONFIRM', 'FINALIZE_DESIGN'];
   if (!validActions.includes(action)) {
     throw new Error(`Hành động "${action}" không hợp lệ. Các hành động hợp lệ: ${validActions.join(', ')}.`);
   }
@@ -801,9 +969,12 @@ module.exports = {
   getCustomersForSales,
   createSalesOrderRequest,
   updateSalesOrderRequest,
+  cancelOrderRequest,
   reviewOrderRequest,
   updateDesignFile,
   deleteDesignImage,
+  finalizeOrderRequestQuote,
+  submitOrderRequestDesignAndQuote,
 };
 
 /**
@@ -827,6 +998,11 @@ async function updateDesignFile(requestId, { requestItemId, description, imageUr
   if (request.order_type !== 'CUSTOM') {
     const err = new Error('Chỉ có thể gửi bản thiết kế cho đơn đặt theo yêu cầu (CUSTOM).');
     err.statusCode = 400;
+    throw err;
+  }
+  if (['CONVERTED', 'REJECTED', 'CANCELLED'].includes(request.status)) {
+    const err = new Error('Không thể cập nhật bản thiết kế cho yêu cầu đã hoàn tất, bị từ chối hoặc đã hủy.');
+    err.statusCode = 409;
     throw err;
   }
 
@@ -893,8 +1069,8 @@ async function updateDesignFile(requestId, { requestItemId, description, imageUr
   }
 
   // Tự động chuyển trạng thái yêu cầu sang DESIGNED (Chủ đã hoàn tất bản vẽ gửi sang Sale)
-  // và ghi nhận thông tin Chủ thiết kế cùng thời điểm
-  if (request.status !== 'CONVERTED' && request.status !== 'REJECTED') {
+  // Giữ nguyên CONFIRMED / DRAFT / CONTRACT_CREATED nếu đã chốt giá hoặc lập hợp đồng
+  if (!['CONFIRMED', 'DRAFT', 'CONTRACT_CREATED', 'CONVERTED', 'REJECTED', 'CANCELLED'].includes(request.status)) {
     request.status = 'DESIGNED';
   }
   if (designedBy) {
@@ -925,6 +1101,11 @@ async function deleteDesignImage(requestId, imageId, deletedBy) {
     err.statusCode = 400;
     throw err;
   }
+  if (['CONVERTED', 'REJECTED', 'CANCELLED'].includes(request.status)) {
+    const err = new Error('Không thể xóa bản thiết kế của yêu cầu đã hoàn tất, bị từ chối hoặc đã hủy.');
+    err.statusCode = 409;
+    throw err;
+  }
 
   const targetImage = await OrderRequestImage.findOne({
     where: {
@@ -946,8 +1127,357 @@ async function deleteDesignImage(requestId, imageId, deletedBy) {
   }
 
   await targetImage.destroy();
+  if (
+    ['DESIGNED', 'CONFIRMED'].includes(request.status) &&
+    typeof OrderRequestImage.findAll === 'function'
+  ) {
+    const remainingImages = await OrderRequestImage.findAll({
+      where: { request_id: requestId },
+    });
+    const stillHasOwnerDesign = (remainingImages || []).some(
+      (img) => classifyRequestImage(img)?.isOwnerDesign
+    );
+    if (!stillHasOwnerDesign) {
+      request.status = 'DESIGNING';
+    }
+  }
   request.modifieby = deletedBy || null;
   await request.save();
 
   return findRequestById(requestId);
+}
+
+/**
+ * Helper kiểm tra điều kiện yêu cầu CUSTOM trước khi chốt giá hoặc gửi 1 lần toàn bộ hồ sơ thiết kế + giá
+ */
+async function loadEditableCustomRequestForQuote(requestId, transaction) {
+  const request = await OrderRequest.findByPk(requestId, {
+    include: [{ model: OrderRequestItem, as: 'items' }],
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+
+  if (!request) {
+    const err = new Error('Không tìm thấy yêu cầu khách hàng.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (request.order_type !== 'CUSTOM') {
+    const err = new Error('Chỉ hỗ trợ thao tác này cho yêu cầu đặt đóng theo thiết kế (CUSTOM).');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (['DRAFT', 'CONTRACT_CREATED', 'CONVERTED', 'REJECTED', 'CANCELLED'].includes(request.status)) {
+    const err = new Error(
+      'Không thể cập nhật thiết kế hoặc giá chốt cho yêu cầu đã lập hợp đồng, đã hoàn tất, bị từ chối hoặc đã hủy.'
+    );
+    err.statusCode = 409;
+    throw err;
+  }
+
+  const existingContract = await Contract.findOne({
+    where: { request_id: requestId },
+    transaction,
+  });
+  if (existingContract) {
+    const err = new Error('Yêu cầu này đã được lập hợp đồng, không thể thay đổi thiết kế hoặc giá chốt.');
+    err.statusCode = 409;
+    throw err;
+  }
+
+  const requestItems = Array.isArray(request.items) ? request.items : [];
+  if (requestItems.length === 0) {
+    const err = new Error('Yêu cầu chưa có sản phẩm nào để cập nhật.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  return { request, requestItems };
+}
+
+/**
+ * Chủ xưởng điền đủ và gửi 1 lần toàn bộ: bản vẽ thiết kế từng món + mô tả quy cách + đơn giá chốt + ghi chú
+ * - Đảm bảo MỌI sản phẩm đều có ít nhất 1 bản vẽ xưởng, mô tả quy cách và đơn giá chốt (> 0)
+ * - Tự động cộng quoted_price, lưu quoted_at, designed_by/designed_at và chuyển thẳng sang CONFIRMED
+ */
+async function submitOrderRequestDesignAndQuote(
+  requestId,
+  { items = [], uploadedFiles = [], note, designedBy, updatedBy } = {}
+) {
+  const { classifyRequestImage, calculateQuotedPrice } = require('../utils/saleOrderValidator');
+  const transaction = await sequelize.transaction();
+  try {
+    const { request, requestItems } = await loadEditableCustomRequestForQuote(requestId, transaction);
+
+    const payloadByItemId = new Map(
+      (items || []).map((it) => [Number(it.requestItemId ?? it.request_item_id), it])
+    );
+    const existingItemIds = new Set(requestItems.map((ri) => Number(ri.request_item_id)));
+
+    for (const submittedId of payloadByItemId.keys()) {
+      if (!existingItemIds.has(submittedId)) {
+        const err = new Error(`Không tìm thấy sản phẩm #${submittedId} trong yêu cầu này.`);
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+
+    for (const ri of requestItems) {
+      const entry = payloadByItemId.get(Number(ri.request_item_id));
+      if (!entry) {
+        const err = new Error(
+          `Vui lòng điền đầy đủ quy cách và đơn giá cho sản phẩm "${ri.item_name || `#${ri.request_item_id}`}".`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+      if (!entry.description || !String(entry.description).trim()) {
+        const err = new Error(
+          `Vui lòng nhập mô tả quy cách kỹ thuật cho sản phẩm "${ri.item_name || `#${ri.request_item_id}`}".`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+      const price = Number(entry.unitPrice ?? entry.unit_price);
+      if (!Number.isFinite(price) || price <= 0) {
+        const err = new Error(
+          `Vui lòng nhập đơn giá chốt (> 0) cho sản phẩm "${ri.item_name || `#${ri.request_item_id}`}".`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+
+    const existingImages = await OrderRequestImage.findAll({
+      where: { request_id: requestId },
+      transaction,
+    });
+
+    const ownerDesignCountByItem = new Map();
+    const maxSortByItem = new Map();
+
+    for (const img of existingImages || []) {
+      const itemId = Number(img.request_item_id);
+      if (!itemId) continue;
+      const sortVal = Number(img.sort_order) || 0;
+      maxSortByItem.set(itemId, Math.max(maxSortByItem.get(itemId) || 0, sortVal));
+      if (classifyRequestImage(img)?.isOwnerDesign) {
+        ownerDesignCountByItem.set(itemId, (ownerDesignCountByItem.get(itemId) || 0) + 1);
+      }
+    }
+
+    const newImageRows = [];
+    for (const fileEntry of uploadedFiles || []) {
+      const targetItemId = Number(fileEntry.requestItemId);
+      if (!existingItemIds.has(targetItemId)) {
+        const err = new Error(`File bản vẽ gắn với sản phẩm #${targetItemId} không hợp lệ.`);
+        err.statusCode = 400;
+        throw err;
+      }
+      const url = fileEntry.imageUrl ? String(fileEntry.imageUrl).trim() : '';
+      if (!url) continue;
+
+      const nextSort = (maxSortByItem.get(targetItemId) || 0) + 1;
+      maxSortByItem.set(targetItemId, nextSort);
+      ownerDesignCountByItem.set(targetItemId, (ownerDesignCountByItem.get(targetItemId) || 0) + 1);
+
+      newImageRows.push({
+        request_id: requestId,
+        request_item_id: targetItemId,
+        image_url: url.length > 255 ? url.substring(0, 255) : url,
+        image_type: 'DESIGN',
+        sort_order: nextSort,
+        createby: updatedBy || null,
+      });
+    }
+
+    const missingDrawingItem = requestItems.find(
+      (ri) => (ownerDesignCountByItem.get(Number(ri.request_item_id)) || 0) < 1
+    );
+    if (missingDrawingItem) {
+      const err = new Error(
+        `Vui lòng đính kèm ít nhất 1 bản vẽ thiết kế cho sản phẩm "${missingDrawingItem.item_name || `#${missingDrawingItem.request_item_id}`}" trước khi gửi sang Sales.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (newImageRows.length > 0) {
+      if (typeof OrderRequestImage.bulkCreate === 'function') {
+        await OrderRequestImage.bulkCreate(newImageRows, { transaction });
+      } else {
+        for (const row of newImageRows) {
+          await OrderRequestImage.create(row, { transaction });
+        }
+      }
+    }
+
+    const totalQuotedPrice = calculateQuotedPrice(
+      requestItems.map((ri) => ({
+        quantity: ri.quantity,
+        unitPrice: payloadByItemId.get(Number(ri.request_item_id)).unitPrice,
+      }))
+    );
+    if (totalQuotedPrice <= 0 || totalQuotedPrice > 2000000000) {
+      const err = new Error('Tổng giá chốt vượt quá giới hạn cho phép của hệ thống (2.000.000.000 VNĐ).');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    for (const ri of requestItems) {
+      const entry = payloadByItemId.get(Number(ri.request_item_id));
+      const itemUpdate = {
+        description: String(entry.description).trim().slice(0, 500),
+        unit_price: Math.round(Number(entry.unitPrice)),
+        modifieby: updatedBy || null,
+      };
+      if (typeof ri.update === 'function') {
+        await ri.update(itemUpdate, { transaction });
+      } else {
+        await OrderRequestItem.update(itemUpdate, {
+          where: { request_item_id: ri.request_item_id, request_id: requestId },
+          transaction,
+        });
+      }
+    }
+
+    const now = new Date();
+    const requestUpdate = {
+      quoted_price: totalQuotedPrice,
+      quoted_at: now,
+      designed_at: now,
+      status: 'CONFIRMED',
+      modifieby: updatedBy || null,
+    };
+    if (designedBy) {
+      requestUpdate.designed_by = designedBy;
+    }
+    if (note !== undefined) {
+      requestUpdate.staff_note = note;
+    }
+
+    if (typeof request.update === 'function') {
+      await request.update(requestUpdate, { transaction });
+    } else {
+      Object.assign(request, requestUpdate);
+      await request.save({ transaction });
+    }
+
+    await transaction.commit();
+    return findRequestById(requestId);
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+/**
+ * Chủ xưởng chốt giá cuối cùng sau khi làm việc với khách hàng (chỉ áp dụng cho CUSTOM)
+ * - Yêu cầu phải có ít nhất 1 bản vẽ thiết kế của xưởng
+ * - Cập nhật unit_price cho từng order_request_item và tổng quoted_price + quoted_at
+ * - Chuyển trạng thái sang CONFIRMED (sẵn sàng để Sales chuyển hợp đồng)
+ */
+async function finalizeOrderRequestQuote(requestId, { items = [], note, quotedBy } = {}) {
+  const { classifyRequestImage, calculateQuotedPrice } = require('../utils/saleOrderValidator');
+  const transaction = await sequelize.transaction();
+  try {
+    const { request, requestItems } = await loadEditableCustomRequestForQuote(requestId, transaction);
+
+    const requestImages = await OrderRequestImage.findAll({
+      where: { request_id: requestId },
+      transaction,
+    });
+    const hasOwnerDesign = (requestImages || []).some(
+      (img) => classifyRequestImage(img)?.isOwnerDesign
+    );
+    if (!hasOwnerDesign) {
+      const err = new Error('Vui lòng tải lên ít nhất 1 bản vẽ thiết kế của xưởng trước khi chốt giá cuối cùng.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const priceMap = new Map(
+      (items || []).map((it) => [
+        Number(it.requestItemId ?? it.request_item_id),
+        Number(it.unitPrice ?? it.unit_price),
+      ])
+    );
+    const existingItemIds = new Set(requestItems.map((ri) => Number(ri.request_item_id)));
+
+    for (const submittedId of priceMap.keys()) {
+      if (!existingItemIds.has(submittedId)) {
+        const err = new Error(`Không tìm thấy sản phẩm #${submittedId} trong yêu cầu này.`);
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+
+    const missingOrInvalid = requestItems.find((ri) => {
+      const price = priceMap.get(Number(ri.request_item_id));
+      return !Number.isFinite(price) || price <= 0;
+    });
+    if (missingOrInvalid) {
+      const err = new Error(
+        `Vui lòng nhập đơn giá chốt (> 0) cho sản phẩm "${missingOrInvalid.item_name || `#${missingOrInvalid.request_item_id}`}".`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const totalQuotedPrice = calculateQuotedPrice(
+      requestItems.map((ri) => ({
+        quantity: ri.quantity,
+        unitPrice: priceMap.get(Number(ri.request_item_id)),
+      }))
+    );
+
+    if (totalQuotedPrice <= 0 || totalQuotedPrice > 2000000000) {
+      const err = new Error('Tổng giá chốt vượt quá giới hạn cho phép của hệ thống (2.000.000.000 VNĐ).');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    for (const ri of requestItems) {
+      const finalizedPrice = Math.round(priceMap.get(Number(ri.request_item_id)));
+      if (typeof ri.update === 'function') {
+        await ri.update(
+          { unit_price: finalizedPrice, modifieby: quotedBy || null },
+          { transaction }
+        );
+      } else {
+        await OrderRequestItem.update(
+          { unit_price: finalizedPrice, modifieby: quotedBy || null },
+          {
+            where: { request_item_id: ri.request_item_id, request_id: requestId },
+            transaction,
+          }
+        );
+      }
+    }
+
+    const requestUpdate = {
+      quoted_price: totalQuotedPrice,
+      quoted_at: new Date(),
+      status: 'CONFIRMED',
+      modifieby: quotedBy || null,
+    };
+    if (note !== undefined) {
+      requestUpdate.staff_note = note;
+    }
+
+    if (typeof request.update === 'function') {
+      await request.update(requestUpdate, { transaction });
+    } else {
+      Object.assign(request, requestUpdate);
+      await request.save({ transaction });
+    }
+
+    await transaction.commit();
+    return findRequestById(requestId);
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
 }

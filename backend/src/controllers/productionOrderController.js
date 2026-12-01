@@ -1,16 +1,16 @@
 // =========================================================
 // productionOrderController.js
 // Controller Quản lý Lệnh Gia Công (Manage Production Orders)
-// Tuân thủ kiến trúc MVC chuẩn:
-// routes/ -> controllers/ -> models/
-// Không viết SQL/query Sequelize trực tiếp tại controller
+// Tuân thủ đúng kiến trúc MVC chuẩn và response format chuẩn của dự án (AGENTS.md & CONVENTIONS.md):
+// - Thành công: dùng buildSuccessResponse({ status, message, data, meta, req })
+// - Thất bại: throw/dùng ApiError(status, detail) và chuyển qua next(err) cho errorHandler
 // =========================================================
 
 const {
   findProductionOrderById,
   getAllProductionOrders,
   createProductionOrder,
-  assignLeaderToOrder,
+  updateProductionOrderStatus,
   cancelProductionOrder,
   getEligibleCustomerOrders,
 } = require('../models/ProductionOrderModel');
@@ -19,7 +19,7 @@ const { getStaffLeaders } = require('../models/userAccount.model');
 
 const {
   validateCreateProductionOrderInput,
-  validateAssignLeaderInput,
+  validateUpdateProductionOrderStatusInput,
   toProductionOrderDTO,
 } = require('../utils/productionOrderValidator');
 
@@ -32,37 +32,75 @@ const { CustomerOrderImage } = require('../models/CustomerOrderImageModel');
 
 const { toOrderManagementDTO } = require('../utils/orderManagementValidator');
 
+const { ApiError } = require('../utils/ApiError');
+const { buildSuccessResponse } = require('../utils/successResponse');
+
+function getErrorForNext(error, defaultDetail) {
+  if (error instanceof ApiError) return error;
+
+  if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) {
+    return new ApiError(error.statusCode, error.detail || error.message);
+  }
+
+  const apiError = new ApiError(500, defaultDetail || 'Lỗi máy chủ nội bộ');
+  apiError.cause = error;
+  return apiError;
+}
+
+function sendError(next, res, apiError) {
+  if (typeof next === 'function') {
+    return next(apiError);
+  }
+  return res.status(apiError.statusCode || 500).json({
+    message: apiError.detail || apiError.message,
+    detail: apiError.detail || apiError.message,
+    error: apiError.detail || apiError.message,
+    status: apiError.statusCode || 500,
+  });
+}
+
 /**
  * GET /api/production-orders
- * Lấy danh sách lệnh gia công có tìm kiếm, lọc trạng thái và phân trang
+ * Lấy danh sách lệnh gia công có tìm kiếm, lọc trạng thái, lọc loại và phân trang
  */
-async function getProductionOrders(req, res) {
+async function getProductionOrders(req, res, next) {
   try {
-    const { page = 1, limit = 10, status, search } = req.query;
+    const { page = 1, limit = 10, status, production_type, order_type, search } = req.query;
 
     const result = await getAllProductionOrders({
       page: Number(page),
       limit: Number(limit),
       status,
+      production_type,
+      order_type,
       search,
     });
 
-    return res.status(200).json({
-      message: 'Lấy danh sách lệnh gia công thành công',
-      productionOrders: (result.productionOrders || []).map(toProductionOrderDTO),
-      pagination: {
-        totalItems: result.totalItems,
-        totalPages: result.totalPages,
-        currentPage: result.currentPage,
-        itemsPerPage: result.itemsPerPage,
-      },
-    });
+    const orders = (result.productionOrders || []).map(toProductionOrderDTO);
+    const meta = {
+      page: Number(result.currentPage) || 1,
+      limit: Number(result.itemsPerPage) || 10,
+      total: Number(result.totalItems) || 0,
+      totalPages: Number(result.totalPages) || 1,
+      ...(result.counts ? { counts: result.counts } : {}),
+    };
+
+    return res.status(200).json(
+      buildSuccessResponse({
+        status: 200,
+        message: 'Lấy danh sách lệnh gia công thành công',
+        data: orders,
+        meta,
+        req,
+      })
+    );
   } catch (error) {
     console.error('[productionOrderController.getProductionOrders]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi lấy danh sách lệnh gia công',
-      error: error.message,
-    });
+    return sendError(
+      next,
+      res,
+      getErrorForNext(error, 'Lỗi máy chủ khi lấy danh sách lệnh gia công')
+    );
   }
 }
 
@@ -70,19 +108,24 @@ async function getProductionOrders(req, res) {
  * GET /api/production-orders/eligible-orders
  * Lấy danh sách đơn hàng CONFIRMED + CUSTOM chưa có lệnh gia công
  */
-async function getEligibleOrders(req, res) {
+async function getEligibleOrders(req, res, next) {
   try {
     const orders = await getEligibleCustomerOrders();
-    return res.status(200).json({
-      message: 'Lấy danh sách đơn hàng đủ điều kiện thành công',
-      data: orders,
-    });
+    return res.status(200).json(
+      buildSuccessResponse({
+        status: 200,
+        message: 'Lấy danh sách đơn hàng đủ điều kiện thành công',
+        data: orders || [],
+        req,
+      })
+    );
   } catch (error) {
     console.error('[productionOrderController.getEligibleOrders]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi lấy danh sách đơn hàng',
-      error: error.message,
-    });
+    return sendError(
+      next,
+      res,
+      getErrorForNext(error, 'Lỗi máy chủ khi lấy danh sách đơn hàng')
+    );
   }
 }
 
@@ -90,51 +133,75 @@ async function getEligibleOrders(req, res) {
  * GET /api/production-orders/staff-leaders
  * Lấy danh sách người dùng có role LEADERSTAFF (trưởng nhóm)
  */
-async function getStaffLeadersList(req, res) {
+async function getStaffLeadersList(req, res, next) {
   try {
     const leaders = await getStaffLeaders();
-    return res.status(200).json({
-      message: 'Lấy danh sách trưởng nhóm thành công',
-      data: leaders,
-    });
+    return res.status(200).json(
+      buildSuccessResponse({
+        status: 200,
+        message: 'Lấy danh sách trưởng nhóm thành công',
+        data: leaders || [],
+        req,
+      })
+    );
   } catch (error) {
     console.error('[productionOrderController.getStaffLeadersList]', error);
-    return res.status(500).json({
-      message: 'Lỗi máy chủ khi lấy danh sách trưởng nhóm',
-      error: error.message,
-    });
+    return sendError(
+      next,
+      res,
+      getErrorForNext(error, 'Lỗi máy chủ khi lấy danh sách trưởng nhóm')
+    );
   }
 }
 
 /**
  * POST /api/production-orders
- * Tạo mới lệnh gia công từ đơn hàng khách hàng CONFIRMED + CUSTOM
+ * Tạo mới lệnh gia công từ đơn hàng khách hàng CONFIRMED/IN_PRODUCTION
+ * Hệ thống mặc định giao công việc cho người thợ duy nhất tại xưởng
  */
-async function createProductionOrderHandler(req, res) {
+async function createProductionOrderHandler(req, res, next) {
   try {
     const validation = validateCreateProductionOrderInput(req.body);
     if (!validation.isValid) {
-      return res.status(400).json({ message: validation.error });
+      return sendError(next, res, new ApiError(400, validation.error));
     }
 
     const { order_id, planned_start, planned_end, assigned_to } = validation.value;
     const userEmail = req.user ? req.user.email : 'system';
 
+    let targetAssignedTo = assigned_to || req.body.assigned_to || req.body.assignedTo || null;
+    if (!targetAssignedTo) {
+      const leaders = await getStaffLeaders();
+      const soleWorker = Array.isArray(leaders) && leaders.length > 0 ? leaders[0] : null;
+      targetAssignedTo = soleWorker ? (soleWorker.user_account_id || soleWorker.userAccountId || null) : null;
+    }
+
+    if (!targetAssignedTo) {
+      return sendError(
+        next,
+        res,
+        new ApiError(400, 'Chưa có tài khoản thợ xưởng đang hoạt động để mặc định giao việc.')
+      );
+    }
+
     const po = await createProductionOrder({
       orderId: order_id,
       plannedStart: planned_start,
       plannedEnd: planned_end,
-      assignedTo: assigned_to || req.body.assigned_to || req.body.assignedTo || null,
+      assignedTo: targetAssignedTo,
       createBy: userEmail,
     });
 
     const poDetail = await findProductionOrderById(po.production_id);
 
-
-    return res.status(201).json({
-      message: 'Tạo lệnh gia công thành công.',
-      productionOrder: toProductionOrderDTO(poDetail),
-    });
+    return res.status(201).json(
+      buildSuccessResponse({
+        status: 201,
+        message: 'Tạo lệnh gia công và giao việc cho thợ thành công.',
+        data: toProductionOrderDTO(poDetail),
+        req,
+      })
+    );
   } catch (error) {
     console.error('[productionOrderController.createProductionOrderHandler]', error);
     // Business logic errors return 400
@@ -143,54 +210,69 @@ async function createProductionOrderHandler(req, res) {
       'phải ở trạng thái',
       'Chỉ đơn hàng',
       'đã có lệnh gia công',
+      'Chưa có tài khoản thợ xưởng',
+      'Ngày hoàn thành dự kiến',
+      'đã cam kết',
     ];
     const isClientError = clientErrors.some((msg) => error.message && error.message.includes(msg));
-    return res.status(isClientError ? 400 : 500).json({
-      message: error.message || 'Lỗi máy chủ khi tạo lệnh gia công',
-      error: error.message,
-    });
+    if (isClientError) {
+      return sendError(next, res, new ApiError(400, error.message));
+    }
+    return sendError(
+      next,
+      res,
+      getErrorForNext(error, 'Lỗi máy chủ khi tạo lệnh gia công')
+    );
   }
 }
 
 /**
- * PATCH /api/production-orders/:id/assign-leader
- * Gán trưởng nhóm sản xuất cho lệnh gia công
+ * PATCH /api/production-orders/:id/status
+ * Chủ xưởng cập nhật trạng thái thực hiện lệnh gia công (IN_PROGRESS / SUBMITTED)
  */
-async function assignLeader(req, res) {
+async function updateProductionOrderStatusHandler(req, res, next) {
   const { id } = req.params;
   const productionId = Number(id);
 
   if (!productionId || isNaN(productionId) || productionId <= 0) {
-    return res.status(400).json({ message: 'ID lệnh gia công không hợp lệ.' });
+    return sendError(next, res, new ApiError(400, 'ID lệnh gia công không hợp lệ.'));
   }
 
   try {
-    // Kiểm tra lệnh gia công tồn tại
     const existing = await findProductionOrderById(productionId);
     if (!existing) {
-      return res.status(404).json({ message: 'Không tìm thấy lệnh gia công.' });
+      return sendError(next, res, new ApiError(404, 'Không tìm thấy lệnh gia công.'));
     }
 
-    const validation = validateAssignLeaderInput(req.body);
+    const validation = validateUpdateProductionOrderStatusInput(req.body);
     if (!validation.isValid) {
-      return res.status(400).json({ message: validation.error });
+      return sendError(next, res, new ApiError(400, validation.error));
     }
 
-    const { assigned_to } = validation.value;
+    const { status } = validation.value;
     const userEmail = req.user ? req.user.email : 'system';
 
-    const updated = await assignLeaderToOrder(productionId, assigned_to, userEmail);
+    const updated = await updateProductionOrderStatus(productionId, status, userEmail);
 
-    return res.status(200).json({
-      message: 'Gán trưởng nhóm thành công.',
-      productionOrder: toProductionOrderDTO(updated),
-    });
+    return res.status(200).json(
+      buildSuccessResponse({
+        status: 200,
+        message: 'Cập nhật trạng thái lệnh gia công thành công.',
+        data: toProductionOrderDTO(updated),
+        req,
+      })
+    );
   } catch (error) {
-    console.error('[productionOrderController.assignLeader]', error);
-    return res.status(400).json({
-      message: error.message || 'Lỗi khi gán trưởng nhóm',
-      error: error.message,
-    });
+    console.error('[productionOrderController.updateProductionOrderStatusHandler]', error);
+    const clientErrors = ['đã hủy', 'đã hoàn thành', 'đã bị hủy', 'đã hoàn tất'];
+    if (clientErrors.some((msg) => error.message && error.message.includes(msg))) {
+      return sendError(next, res, new ApiError(400, error.message));
+    }
+    return sendError(
+      next,
+      res,
+      getErrorForNext(error, error.message || 'Lỗi khi cập nhật trạng thái lệnh gia công')
+    );
   }
 }
 
@@ -198,63 +280,78 @@ async function assignLeader(req, res) {
  * POST /api/production-orders/:id/cancel
  * Hủy lệnh gia công (DRAFT hoặc IN_PROGRESS)
  */
-async function cancelProductionOrderHandler(req, res) {
+async function cancelProductionOrderHandler(req, res, next) {
   const { id } = req.params;
   const productionId = Number(id);
 
   if (!productionId || isNaN(productionId) || productionId <= 0) {
-    return res.status(400).json({ message: 'ID lệnh gia công không hợp lệ.' });
+    return sendError(next, res, new ApiError(400, 'ID lệnh gia công không hợp lệ.'));
   }
 
   try {
     const existing = await findProductionOrderById(productionId);
     if (!existing) {
-      return res.status(404).json({ message: 'Không tìm thấy lệnh gia công.' });
+      return sendError(next, res, new ApiError(404, 'Không tìm thấy lệnh gia công.'));
     }
 
     const userEmail = req.user ? req.user.email : 'system';
     await cancelProductionOrder(productionId, userEmail);
 
-
-    return res.status(200).json({
-      message: 'Hủy lệnh gia công thành công. Đơn hàng liên kết đã được hoàn trả về trạng thái CONFIRMED.',
-    });
+    return res.status(200).json(
+      buildSuccessResponse({
+        status: 200,
+        message: 'Hủy lệnh gia công thành công. Đơn hàng liên kết đã được hoàn trả về trạng thái CONFIRMED.',
+        data: null,
+        req,
+      })
+    );
   } catch (error) {
     console.error('[productionOrderController.cancelProductionOrderHandler]', error);
-    return res.status(400).json({
-      message: error.message || 'Lỗi khi hủy lệnh gia công',
-      error: error.message,
-    });
+    return sendError(
+      next,
+      res,
+      getErrorForNext(error, error.message || 'Lỗi khi hủy lệnh gia công')
+    );
   }
 }
-
 
 /**
  * GET /api/production-orders/:id
  * Lấy chi tiết lệnh gia công kèm thông tin đơn hàng và ảnh thiết kế / nghiệm thu
  */
-async function getProductionOrderDetail(req, res) {
+async function getProductionOrderDetail(req, res, next) {
   const { id } = req.params;
   const productionId = Number(id);
 
   if (!productionId || isNaN(productionId) || productionId <= 0) {
-    return res.status(400).json({ message: 'ID lệnh gia công không hợp lệ.' });
+    return sendError(next, res, new ApiError(400, 'ID lệnh gia công không hợp lệ.'));
   }
 
   try {
     const po = await findProductionOrderById(productionId);
     if (!po) {
-      return res.status(404).json({ message: 'Không tìm thấy lệnh gia công.' });
+      return sendError(next, res, new ApiError(404, 'Không tìm thấy lệnh gia công.'));
     }
 
     const poDto = toProductionOrderDTO(po);
 
     // Lấy ảnh của đơn hàng liên kết (cả DESIGN và INSPECTION)
-    let generalDesignImages = [];
-    let generalInspectionImages = [];
-    let allDesignImages = [];
-    let allInspectionImages = [];
+    const generalDesignImages = [];
+    const generalInspectionImages = [];
+    const allDesignImages = [];
+    const allInspectionImages = [];
     let orderDetail = null;
+
+    const addUniqueUrl = (list, url) => {
+      const trimmed = typeof url === 'string' ? url.trim() : '';
+      if (trimmed && !list.includes(trimmed)) {
+        list.push(trimmed);
+      }
+    };
+
+    const getRecordImageType = (record) => String(record?.image_type || 'INSPECTION').trim().toUpperCase();
+    const isDesignType = (imgType) => imgType === 'DESIGN';
+    const isInspectionType = (imgType) => imgType === 'INSPECTION' || imgType === 'FINISHED';
 
     // Danh sách ảnh từ bảng CustomerOrderImage
     let orderImageRecords = [];
@@ -269,6 +366,23 @@ async function getProductionOrderDetail(req, res) {
         console.warn('[productionOrderController.getProductionOrderDetail] Không thể tải ảnh CustomerOrderImage:', imgErr.message);
       }
 
+      // Ảnh chung từ CustomerOrderImage (order_item_id = null)
+      const itemSpecificInspectionUrls = new Set();
+      orderImageRecords.forEach((i) => {
+        const imgType = getRecordImageType(i);
+        if (i.order_item_id) {
+          if (isInspectionType(imgType) && i.image_url) {
+            itemSpecificInspectionUrls.add(String(i.image_url).trim());
+          }
+          return;
+        }
+        if (isDesignType(imgType)) {
+          addUniqueUrl(generalDesignImages, i.image_url);
+        } else if (isInspectionType(imgType)) {
+          addUniqueUrl(generalInspectionImages, i.image_url);
+        }
+      });
+
       // 1. Tải chi tiết đơn hàng (hồ sơ thiết kế gốc từ order_request_image, contract, item images)
       try {
         const orderRaw = await findOrderById(po.order_id);
@@ -278,30 +392,23 @@ async function getProductionOrderDetail(req, res) {
           if (Array.isArray(orderDetail.images)) {
             orderDetail.images.forEach((img) => {
               const url = typeof img === 'string' ? img : (img.imageUrl || img.image_url);
-              if (url && !generalDesignImages.includes(url)) generalDesignImages.push(url);
+              addUniqueUrl(generalDesignImages, url);
             });
           }
-          // Ảnh nghiệm thu chung từ orderDetail (nếu có)
+          // Ảnh nghiệm thu chung từ orderDetail (gồm fallback từ note hoặc ảnh chung không gắn riêng item)
           if (Array.isArray(orderDetail.inspectionImages)) {
-            orderDetail.inspectionImages.forEach((url) => {
-              if (url && !generalInspectionImages.includes(url)) generalInspectionImages.push(url);
+            orderDetail.inspectionImages.forEach((img) => {
+              const url = typeof img === 'string' ? img : (img?.imageUrl || img?.image_url);
+              const trimmed = typeof url === 'string' ? url.trim() : '';
+              if (trimmed && !itemSpecificInspectionUrls.has(trimmed)) {
+                addUniqueUrl(generalInspectionImages, trimmed);
+              }
             });
           }
         }
       } catch (ordErr) {
         console.warn('[productionOrderController.getProductionOrderDetail] Không thể tải orderDetail:', ordErr.message);
       }
-
-      // Ảnh chung từ CustomerOrderImage (order_item_id = null)
-      orderImageRecords.forEach((i) => {
-        if (!i.order_item_id) {
-          if (i.image_type === 'DESIGN' && !generalDesignImages.includes(i.image_url)) {
-            generalDesignImages.push(i.image_url);
-          } else if (i.image_type === 'INSPECTION' && !generalInspectionImages.includes(i.image_url)) {
-            generalInspectionImages.push(i.image_url);
-          }
-        }
-      });
     }
 
     // 2. Gắn ảnh thiết kế và ảnh nghiệm thu riêng cho TỪNG sản phẩm
@@ -315,13 +422,13 @@ async function getProductionOrderDetail(req, res) {
 
       // Ảnh từ đơn hàng gốc (order_request_item images)
       if (matchedOrderItem) {
-        if (matchedOrderItem.imageUrl && !itemDesignImages.includes(matchedOrderItem.imageUrl)) {
-          itemDesignImages.push(matchedOrderItem.imageUrl);
+        if (matchedOrderItem.imageUrl) {
+          addUniqueUrl(itemDesignImages, matchedOrderItem.imageUrl);
         }
         if (Array.isArray(matchedOrderItem.images)) {
           matchedOrderItem.images.forEach((img) => {
             const url = typeof img === 'string' ? img : (img.imageUrl || img.image_url);
-            if (url && !itemDesignImages.includes(url)) itemDesignImages.push(url);
+            addUniqueUrl(itemDesignImages, url);
           });
         }
       }
@@ -329,17 +436,18 @@ async function getProductionOrderDetail(req, res) {
       // Ảnh riêng từ bảng CustomerOrderImage gắn với order_item_id này
       orderImageRecords.forEach((i) => {
         if (i.order_item_id && Number(i.order_item_id) === Number(it.order_item_id)) {
-          if (i.image_type === 'DESIGN' && !itemDesignImages.includes(i.image_url)) {
-            itemDesignImages.push(i.image_url);
-          } else if (i.image_type === 'INSPECTION' && !itemInspectionImages.includes(i.image_url)) {
-            itemInspectionImages.push(i.image_url);
+          const imgType = getRecordImageType(i);
+          if (isDesignType(imgType)) {
+            addUniqueUrl(itemDesignImages, i.image_url);
+          } else if (isInspectionType(imgType)) {
+            addUniqueUrl(itemInspectionImages, i.image_url);
           }
         }
       });
 
       // Gom vào danh sách tổng
-      itemDesignImages.forEach((u) => { if (!allDesignImages.includes(u)) allDesignImages.push(u); });
-      itemInspectionImages.forEach((u) => { if (!allInspectionImages.includes(u)) allInspectionImages.push(u); });
+      itemDesignImages.forEach((u) => addUniqueUrl(allDesignImages, u));
+      itemInspectionImages.forEach((u) => addUniqueUrl(allInspectionImages, u));
 
       return {
         ...it,
@@ -354,27 +462,38 @@ async function getProductionOrderDetail(req, res) {
     });
 
     // Tổng hợp tất cả ảnh (cả riêng và chung) để tương thích ngược
-    generalDesignImages.forEach((u) => { if (!allDesignImages.includes(u)) allDesignImages.push(u); });
-    generalInspectionImages.forEach((u) => { if (!allInspectionImages.includes(u)) allInspectionImages.push(u); });
+    generalDesignImages.forEach((u) => addUniqueUrl(allDesignImages, u));
+    generalInspectionImages.forEach((u) => addUniqueUrl(allInspectionImages, u));
 
-    return res.status(200).json({
-      message: 'Lấy chi tiết lệnh gia công thành công',
-      productionOrder: {
-        ...poDto,
-        items: enrichedItems,
-        generalDesignImages,
-        generalInspectionImages,
-        designImages: allDesignImages,
-        inspectionImages: allInspectionImages,
-        orderStatus: orderDetail?.status || po.customerOrder?.status || null,
-        order_status: orderDetail?.status || po.customerOrder?.status || null,
-        orderId: po.order_id,
-        orderDetail,
-      },
-    });
+    const dataPayload = {
+      ...poDto,
+      items: enrichedItems,
+      generalDesignImages,
+      generalInspectionImages,
+      designImages: allDesignImages,
+      inspectionImages: allInspectionImages,
+      inspectionNote: orderDetail?.inspectionNote || null,
+      orderStatus: orderDetail?.status || po.customerOrder?.status || null,
+      order_status: orderDetail?.status || po.customerOrder?.status || null,
+      orderId: po.order_id,
+      orderDetail,
+    };
+
+    return res.status(200).json(
+      buildSuccessResponse({
+        status: 200,
+        message: 'Lấy chi tiết lệnh gia công thành công',
+        data: dataPayload,
+        req,
+      })
+    );
   } catch (error) {
     console.error('[productionOrderController.getProductionOrderDetail]', error);
-    return res.status(500).json({ message: 'Lỗi máy chủ khi lấy chi tiết lệnh gia công', error: error.message });
+    return sendError(
+      next,
+      res,
+      getErrorForNext(error, 'Lỗi máy chủ khi lấy chi tiết lệnh gia công')
+    );
   }
 }
 
@@ -383,21 +502,21 @@ async function getProductionOrderDetail(req, res) {
  * Chủ xưởng upload ảnh thiết kế / bản vẽ mẫu cho lệnh gia công
  * Hình ảnh được lưu vào customer_order_image (image_type='DESIGN') gắn với order_id của lệnh
  */
-async function uploadDesignImages(req, res) {
+async function uploadDesignImages(req, res, next) {
   const { id } = req.params;
   const productionId = Number(id);
 
   if (!productionId || isNaN(productionId) || productionId <= 0) {
-    return res.status(400).json({ message: 'ID lệnh gia công không hợp lệ.' });
+    return sendError(next, res, new ApiError(400, 'ID lệnh gia công không hợp lệ.'));
   }
 
   try {
     const po = await findProductionOrderById(productionId);
     if (!po) {
-      return res.status(404).json({ message: 'Không tìm thấy lệnh gia công.' });
+      return sendError(next, res, new ApiError(404, 'Không tìm thấy lệnh gia công.'));
     }
     if (!po.order_id) {
-      return res.status(400).json({ message: 'Lệnh gia công này không có đơn hàng liên kết để gắn ảnh.' });
+      return sendError(next, res, new ApiError(400, 'Lệnh gia công này không có đơn hàng liên kết để gắn ảnh.'));
     }
 
     const uploadedUrls = (req.files || []).map((f) => f.path || f.url || f.secure_url).filter(Boolean);
@@ -410,7 +529,7 @@ async function uploadDesignImages(req, res) {
     const allUrls = [...uploadedUrls, ...manualUrls];
 
     if (allUrls.length === 0) {
-      return res.status(400).json({ message: 'Vui lòng cung cấp ít nhất 1 ảnh thiết kế.' });
+      return sendError(next, res, new ApiError(400, 'Vui lòng cung cấp ít nhất 1 ảnh thiết kế.'));
     }
 
     const uploadedBy = req.user?.email || 'owner';
@@ -435,14 +554,24 @@ async function uploadDesignImages(req, res) {
 
     await CustomerOrderImage.bulkCreate(imageRecords);
 
-    return res.status(200).json({
-      message: `Đã lưu ${allUrls.length} ảnh thiết kế cho lệnh gia công thành công`,
-      urls: allUrls,
-      count: allUrls.length,
-    });
+    return res.status(200).json(
+      buildSuccessResponse({
+        status: 200,
+        message: `Đã lưu ${allUrls.length} ảnh thiết kế cho lệnh gia công thành công`,
+        data: {
+          urls: allUrls,
+          count: allUrls.length,
+        },
+        req,
+      })
+    );
   } catch (error) {
     console.error('[productionOrderController.uploadDesignImages]', error);
-    return res.status(500).json({ message: 'Lỗi máy chủ khi lưu ảnh thiết kế', error: error.message });
+    return sendError(
+      next,
+      res,
+      getErrorForNext(error, 'Lỗi máy chủ khi lưu ảnh thiết kế')
+    );
   }
 }
 
@@ -452,21 +581,21 @@ async function uploadDesignImages(req, res) {
  * Chuyển tiếp đến ownerInspectOrder dùng order_id liên kết
  * Body: { passed: boolean, rejectReason?: string }
  */
-async function ownerInspectProductionOrder(req, res) {
+async function ownerInspectProductionOrder(req, res, next) {
   const { id } = req.params;
   const productionId = Number(id);
 
   if (!productionId || isNaN(productionId) || productionId <= 0) {
-    return res.status(400).json({ message: 'ID lệnh gia công không hợp lệ.' });
+    return sendError(next, res, new ApiError(400, 'ID lệnh gia công không hợp lệ.'));
   }
 
   try {
     const po = await findProductionOrderById(productionId);
     if (!po) {
-      return res.status(404).json({ message: 'Không tìm thấy lệnh gia công.' });
+      return sendError(next, res, new ApiError(404, 'Không tìm thấy lệnh gia công.'));
     }
     if (!po.order_id) {
-      return res.status(400).json({ message: 'Lệnh gia công này không có đơn hàng liên kết.' });
+      return sendError(next, res, new ApiError(400, 'Lệnh gia công này không có đơn hàng liên kết.'));
     }
 
     const { passed, rejectReason, reason } = req.body;
@@ -480,18 +609,23 @@ async function ownerInspectProductionOrder(req, res) {
       inspectedBy,
     });
 
-    return res.status(200).json({
-      message: isPassed
-        ? 'Nghiệm thu ĐẠT — Đơn hàng sẵn sàng để giao'
-        : 'Đã từ chối nghiệm thu — Chuyển lại thợ xưởng xử lý',
-      order: toOrderManagementDTO(order),
-    });
+    return res.status(200).json(
+      buildSuccessResponse({
+        status: 200,
+        message: isPassed
+          ? 'Nghiệm thu ĐẠT — Đơn hàng sẵn sàng để giao'
+          : 'Đã từ chối nghiệm thu — Chuyển lại thợ xưởng xử lý',
+        data: toOrderManagementDTO(order),
+        req,
+      })
+    );
   } catch (error) {
     console.error('[productionOrderController.ownerInspectProductionOrder]', error);
-    return res.status(400).json({
-      message: error.message || 'Lỗi khi nghiệm thu lệnh gia công',
-      error: error.message,
-    });
+    return sendError(
+      next,
+      res,
+      getErrorForNext(error, error.message || 'Lỗi khi nghiệm thu lệnh gia công')
+    );
   }
 }
 
@@ -500,10 +634,9 @@ module.exports = {
   getEligibleOrders,
   getStaffLeadersList,
   createProductionOrderHandler,
-  assignLeader,
+  updateProductionOrderStatusHandler,
   cancelProductionOrderHandler,
   uploadDesignImages,
   getProductionOrderDetail,
   ownerInspectProductionOrder,
 };
-

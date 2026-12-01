@@ -112,9 +112,6 @@ describe('ManageOrdersPage Component', () => {
       const found = mockOrders.find((o) => o.orderId === Number(id));
       return Promise.resolve({ order: found || mockOrders[0] });
     });
-    orderManagementService.cancelOrder.mockResolvedValue({
-      message: 'Hủy đơn hàng thành công',
-    });
     orderManagementService.updateOrderStatus.mockResolvedValue({
       message: 'Cập nhật trạng thái thành công',
     });
@@ -138,11 +135,10 @@ describe('ManageOrdersPage Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Tổng đơn hàng')).toBeInTheDocument();
       expect(screen.getAllByText('Đã xác nhận').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText('Đang gia công').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText('Đang sản xuất').length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText('Đã hoàn thành').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText('3').length).toBeGreaterThanOrEqual(1);
     });
-
-    expect(screen.getAllByText('3').length).toBeGreaterThanOrEqual(1);
   });
 
   it('renders order list in the table with codes and customer details', async () => {
@@ -236,27 +232,133 @@ describe('ManageOrdersPage Component', () => {
     });
   });
 
-  it('opens cancel dialog and cancels order successfully', async () => {
+  it('does not show Xác nhận hoàn thành button for READY_TO_DELIVER orders in table or detail modal', async () => {
     const user = userEvent.setup();
+    const readyOrder = {
+      ...mockOrders[0],
+      orderId: 105,
+      orderCode: 'ORD-20261124-0005',
+      status: 'READY_TO_DELIVER',
+      statusLabel: 'Sẵn sàng giao',
+    };
+    orderManagementService.getOrders.mockResolvedValueOnce({
+      orders: [readyOrder],
+      pagination: { totalItems: 1, totalPages: 1, currentPage: 1, itemsPerPage: 10 },
+    });
+    orderManagementService.getOrderDetail.mockResolvedValueOnce({ order: readyOrder });
+
+    render(<ManageOrdersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261124-0005')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('button', { name: /Xác nhận hoàn thành/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Chi tiết/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Chi tiết đơn hàng —/i)).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('button', { name: /Xác nhận hoàn thành/i })).not.toBeInTheDocument();
+  });
+
+  it('does not render any cancel button or CANCELLED status tab', async () => {
     render(<ManageOrdersPage />);
 
     await waitFor(() => {
       expect(screen.getByText('ORD-20261124-0001')).toBeInTheDocument();
     });
 
-    const cancelButtons = screen.getAllByRole('button', { name: 'Hủy' });
-    await user.click(cancelButtons[0]);
+    expect(screen.queryByRole('button', { name: /^Hủy$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Đã hủy/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Đang giao hàng/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Xác nhận hủy đơn hàng')).not.toBeInTheDocument();
+  });
 
-    // Modal appears
-    await waitFor(() => {
-      expect(screen.getByText('Xác nhận hủy đơn hàng')).toBeInTheDocument();
+  it('does not display CANCELLED orders even if returned by API', async () => {
+    orderManagementService.getOrders.mockResolvedValueOnce({
+      orders: [
+        ...mockOrders,
+        {
+          orderId: 104,
+          orderCode: 'ORD-20261124-0004',
+          contactName: 'Khách Đơn Đã Hủy',
+          contactPhone: '0900111222',
+          orderType: 'CUSTOM',
+          totalAmount: 10000000,
+          depositAmount: 3000000,
+          paidAmount: 3000000,
+          remainingAmount: 7000000,
+          status: 'CANCELLED',
+          items: [],
+        },
+      ],
+      pagination: {
+        totalItems: 3,
+        totalPages: 1,
+        currentPage: 1,
+        itemsPerPage: 10,
+      },
     });
 
-    const confirmCancelBtn = screen.getByRole('button', { name: /Xác nhận hủy/i });
-    await user.click(confirmCancelBtn);
+    render(<ManageOrdersPage />);
 
     await waitFor(() => {
-      expect(orderManagementService.cancelOrder).toHaveBeenCalledWith(101);
+      expect(screen.getByText('ORD-20261124-0001')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByText('ORD-20261124-0004')).not.toBeInTheDocument();
+    expect(screen.queryByText('Khách Đơn Đã Hủy')).not.toBeInTheDocument();
+  });
+
+  it('leaves Ghi chú blank when order note only contains internal inspection tags and URLs', async () => {
+    const user = userEvent.setup();
+    orderManagementService.getOrderDetail.mockResolvedValueOnce({
+      order: {
+        ...mockOrders[0],
+        note: '[Ảnh nghiệm thu]: https://res.cloudinary.com/doevh5tms/image/upload/v1/a.png, https://res.cloudinary.com/doevh5tms/image/upload/v1/b.png [Nghiệm thu KHÔNG ĐẠT - 30/11/2026]: Lỗi [Ảnh nghiệm thu]: https://res.cloudinary.com/doevh5tms/image/upload/v1/c.png',
+      },
+    });
+
+    render(<ManageOrdersPage />);
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261124-0001')).toBeInTheDocument();
+    });
+
+    const detailButtons = screen.getAllByRole('button', { name: /Chi tiết/i });
+    await user.click(detailButtons[0]);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Tiến độ & Giao nhận/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Ghi chú:/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Nghiệm thu KHÔNG ĐẠT/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/cloudinary/i)).not.toBeInTheDocument();
+    });
+  });
+
+  it('keeps genuine user note under Ghi chú while stripping internal workshop tags', async () => {
+    const user = userEvent.setup();
+    orderManagementService.getOrderDetail.mockResolvedValueOnce({
+      order: {
+        ...mockOrders[0],
+        note: 'Giao giờ hành chính\n[Nghiệm thu KHÔNG ĐẠT - 30/11/2026]: Lỗi',
+      },
+    });
+
+    render(<ManageOrdersPage />);
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261124-0001')).toBeInTheDocument();
+    });
+
+    const detailButtons = screen.getAllByRole('button', { name: /Chi tiết/i });
+    await user.click(detailButtons[0]);
+
+    await waitFor(() => {
+      expect(screen.getByText('Ghi chú:')).toBeInTheDocument();
+      expect(screen.getByText('Giao giờ hành chính')).toBeInTheDocument();
+      expect(screen.queryByText(/Nghiệm thu KHÔNG ĐẠT/i)).not.toBeInTheDocument();
     });
   });
 });

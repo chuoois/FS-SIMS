@@ -29,6 +29,7 @@ import {
   STAFF_ROLES,
   ROLE_NAMES,
   isStaffRole,
+  getStaffBasePath,
   getStaffRedirectPath,
 } from '../../constants/roles';
 
@@ -94,9 +95,14 @@ export const StaffLoginPage = () => {
       // Điều hướng tới dashboard tương ứng của vai trò
       // Chỉ dùng `fromPath` nếu path đó thực sự thuộc về vai trò của user vừa đăng nhập
       const defaultPath = getStaffRedirectPath(loggedUser.roleId);
-      const fromPath = location.state?.from?.pathname;
-      const redirectTarget =
-        fromPath && fromPath.startsWith(defaultPath) ? fromPath : defaultPath;
+      const basePath = getStaffBasePath(loggedUser.roleId);
+      const fromLocation = location.state?.from;
+      const fromPath = fromLocation?.pathname;
+      const isValidFromPath =
+        fromPath && (fromPath === basePath || fromPath.startsWith(`${basePath}/`));
+      const redirectTarget = isValidFromPath
+        ? `${fromPath}${fromLocation?.search || ''}${fromLocation?.hash || ''}`
+        : defaultPath;
       navigate(redirectTarget, { replace: true });
     } catch (err) {
       const msg =
@@ -136,10 +142,10 @@ export const StaffLoginPage = () => {
               <div className="mb-6 flex items-center justify-between">
                 <Link
                   to="/home"
-                  aria-label="Góc Nhà, về trang chủ"
-                  className="border border-stone-400 px-2.5 py-0.5 text-lg font-light tracking-tight text-stone-200 transition-colors hover:border-white hover:text-white"
+                  aria-label="FS-SIMS, về trang chủ"
+                  className="border border-stone-400 px-2.5 py-0.5 text-base font-semibold tracking-wider text-stone-200 transition-colors hover:border-white hover:text-white"
                 >
-                  góc nhà
+                  FS-SIMS
                 </Link>
               </div>
 

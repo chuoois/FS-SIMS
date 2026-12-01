@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import toast from 'react-hot-toast';
 import { ManageProductionOrdersPage } from '../pages/owner-pages/ManageProductionOrdersPage';
 import * as productionOrderService from '../services/productionOrderService';
 
@@ -103,21 +104,16 @@ describe('ManageProductionOrdersPage Component', () => {
       order_code: 'ORD-20261124-0005',
       contact_name: 'Vũ Thị Mai',
       total_amount: 15000000,
+      expected_date: '2026-12-20',
     },
   ];
 
   const mockStaffLeaders = [
     {
       user_account_id: 10,
-      full_name: 'Trần Văn Hưng',
-      phone_number: '0988776655',
-      email: 'hung.tran@gocnha.vn',
-    },
-    {
-      user_account_id: 11,
-      full_name: 'Nguyễn Văn Đạt',
-      phone_number: '0911223344',
-      email: 'dat.nguyen@gocnha.vn',
+      full_name: 'Lê Văn Hùng',
+      phone_number: '0901000003',
+      email: 'staff@fssims.com',
     },
   ];
 
@@ -143,10 +139,15 @@ describe('ManageProductionOrdersPage Component', () => {
       data: mockStaffLeaders,
     });
     productionOrderService.createProductionOrder.mockResolvedValue({
-      message: 'Tạo lệnh gia công thành công',
+      message: 'Tạo lệnh gia công và giao việc cho thợ thành công',
     });
-    productionOrderService.assignLeader.mockResolvedValue({
-      message: 'Phân công trưởng nhóm thành công',
+    productionOrderService.updateProductionOrderStatus.mockResolvedValue({
+      message: 'Cập nhật trạng thái lệnh gia công thành công',
+      data: {
+        ...mockProductionOrders[0],
+        status: 'SUBMITTED',
+        order_status: 'UNDER_INSPECTION',
+      },
     });
     productionOrderService.cancelProductionOrder.mockResolvedValue({
       message: 'Hủy lệnh gia công thành công',
@@ -160,9 +161,10 @@ describe('ManageProductionOrdersPage Component', () => {
     render(<ManageProductionOrdersPage />);
 
     expect(screen.getByRole('heading', { level: 1, name: /Quản Lý Lệnh Gia Công/i })).toBeInTheDocument();
-    expect(screen.getByText(/Theo dõi tiến độ, tạo lệnh sản xuất/i)).toBeInTheDocument();
+    expect(screen.getByText(/Theo dõi tiến độ, cập nhật trạng thái thực hiện/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Làm mới/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tạo lệnh gia công/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Phân công/i })).not.toBeInTheDocument();
 
     await waitFor(() => {
       expect(productionOrderService.getProductionOrders).toHaveBeenCalled();
@@ -184,7 +186,7 @@ describe('ManageProductionOrdersPage Component', () => {
     expect(screen.getAllByText('3').length).toBeGreaterThanOrEqual(1); // tổng 3 lệnh
   });
 
-  it('renders production orders table with codes and customer details', async () => {
+  it('renders production orders table with codes, customer details, and sole worker default', async () => {
     render(<ManageProductionOrdersPage />);
 
     await waitFor(() => {
@@ -196,7 +198,8 @@ describe('ManageProductionOrdersPage Component', () => {
       expect(screen.getByText('PO-20261124-0002')).toBeInTheDocument();
       expect(screen.getByText('ORD-20261124-0002')).toBeInTheDocument();
       expect(screen.getByText('Nguyễn Thị Hoa')).toBeInTheDocument();
-      expect(screen.getByText('Chưa phân công')).toBeInTheDocument();
+      expect(screen.getByText('Lê Văn Hùng')).toBeInTheDocument();
+      expect(screen.queryByText('Chưa phân công')).not.toBeInTheDocument();
     });
   });
 
@@ -240,7 +243,53 @@ describe('ManageProductionOrdersPage Component', () => {
     });
   });
 
-  it('opens create modal when clicking "Tạo lệnh gia công" button', async () => {
+  it('filters by SUBMITTED inspection tab, production_type dropdown, and resets all filters', async () => {
+    const user = userEvent.setup();
+    render(<ManageProductionOrdersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('PO-20261124-0001')).toBeInTheDocument();
+    });
+
+    const inspectionTab = screen.getByRole('button', { name: /Chờ nghiệm thu/i });
+    await user.click(inspectionTab);
+
+    await waitFor(() => {
+      expect(productionOrderService.getProductionOrders).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'SUBMITTED',
+        })
+      );
+    });
+
+    const typeSelect = screen.getByLabelText('Lọc theo loại gia công');
+    await user.selectOptions(typeSelect, 'CUSTOM');
+
+    await waitFor(() => {
+      expect(productionOrderService.getProductionOrders).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'SUBMITTED',
+          production_type: 'CUSTOM',
+        })
+      );
+    });
+
+    const resetBtn = screen.getByRole('button', { name: 'Xóa bộ lọc' });
+    await user.click(resetBtn);
+
+    await waitFor(() => {
+      expect(typeSelect).toHaveValue('ALL');
+      expect(productionOrderService.getProductionOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          status: undefined,
+          production_type: undefined,
+          search: undefined,
+        })
+      );
+    });
+  });
+
+  it('opens create modal without staff selection dropdown and shows sole default worker', async () => {
     const user = userEvent.setup();
     render(<ManageProductionOrdersPage />);
 
@@ -250,10 +299,116 @@ describe('ManageProductionOrdersPage Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Tạo Lệnh Gia Công')).toBeInTheDocument();
       expect(screen.getByLabelText(/Đơn hàng cần gia công/i)).toBeInTheDocument();
-      expect(screen.getByLabelText(/Trưởng nhóm sản xuất/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/Trưởng nhóm sản xuất/i)).not.toBeInTheDocument();
+      expect(screen.getByText('Thợ thực hiện mặc định')).toBeInTheDocument();
+      expect(screen.getByText('Tự động giao việc')).toBeInTheDocument();
       expect(screen.getByLabelText(/Ngày bắt đầu dự kiến/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/Ngày kết thúc dự kiến/i)).toBeInTheDocument();
     });
+
+    await user.selectOptions(screen.getByLabelText(/Đơn hàng cần gia công/i), '105');
+    const submitCreateButtons = screen.getAllByRole('button', { name: /Tạo lệnh gia công/i });
+    await user.click(submitCreateButtons[submitCreateButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(productionOrderService.createProductionOrder).toHaveBeenCalledWith({
+        order_id: 105,
+        planned_start: expect.any(String),
+        planned_end: expect.any(String),
+      });
+    });
+  });
+
+  it('validates planned_end must be at least 1 day earlier than committed expected_date', async () => {
+    const user = userEvent.setup();
+    render(<ManageProductionOrdersPage />);
+
+    await user.click(screen.getByRole('button', { name: /Tạo lệnh gia công/i }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Đơn hàng cần gia công/i)).toBeInTheDocument();
+    });
+
+    await user.selectOptions(screen.getByLabelText(/Đơn hàng cần gia công/i), '105');
+
+    expect(screen.getByText(/Ngày giao\/hoàn thành đã cam kết:/i)).toBeInTheDocument();
+    expect(screen.getByText('20/12/2026')).toBeInTheDocument();
+    expect(screen.getByText('19/12/2026')).toBeInTheDocument();
+
+    const startInput = screen.getByLabelText(/Ngày bắt đầu dự kiến/i);
+    const endInput = screen.getByLabelText(/Ngày kết thúc dự kiến/i);
+
+    await user.clear(startInput);
+    await user.type(startInput, '2026-12-01');
+
+    // 1. Trùng ngày cam kết -> báo lỗi, không gọi API
+    await user.clear(endInput);
+    await user.type(endInput, '2026-12-20');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/sớm hơn ngày giao\/hoàn thành đã cam kết/i);
+
+    const submitButtons = screen.getAllByRole('button', { name: /Tạo lệnh gia công/i });
+    await user.click(submitButtons[submitButtons.length - 1]);
+
+    expect(productionOrderService.createProductionOrder).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('20/12/2026'));
+
+    // 2. Vượt quá ngày cam kết -> báo lỗi, không gọi API
+    await user.clear(endInput);
+    await user.type(endInput, '2026-12-21');
+    await user.click(submitButtons[submitButtons.length - 1]);
+    expect(productionOrderService.createProductionOrder).not.toHaveBeenCalled();
+
+    // 3. Sớm hơn ít nhất 1 ngày (19/12/2026) -> hợp lệ và gửi API
+    await user.clear(endInput);
+    await user.type(endInput, '2026-12-19');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await user.click(submitButtons[submitButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(productionOrderService.createProductionOrder).toHaveBeenCalledWith({
+        order_id: 105,
+        planned_start: '2026-12-01',
+        planned_end: '2026-12-19',
+      });
+    });
+  });
+
+  it('auto-adjusts default planned_end to committed expected_date minus 1 day when 14-day default exceeds commitment', async () => {
+    const user = userEvent.setup();
+    const shortLeadOrder = {
+      order_id: 106,
+      order_code: 'ORD-20261130-0004',
+      contact_name: 'Phạm Minh Tuấn',
+      total_amount: 600000,
+      expected_date: '2026-12-11',
+    };
+    productionOrderService.getEligibleOrders.mockResolvedValue({
+      data: [shortLeadOrder],
+    });
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T03:56:00+07:00'));
+
+    try {
+      render(<ManageProductionOrdersPage />);
+
+      await user.click(screen.getByRole('button', { name: /Tạo lệnh gia công/i }));
+
+      await waitFor(() => {
+        expect(screen.getByLabelText(/Đơn hàng cần gia công/i)).toBeInTheDocument();
+      });
+
+      await user.selectOptions(screen.getByLabelText(/Đơn hàng cần gia công/i), '106');
+
+      await waitFor(() => {
+        expect(screen.getByLabelText(/Ngày kết thúc dự kiến/i)).toHaveValue('2026-12-10');
+      });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('opens detail modal when clicking "Chi tiết" button', async () => {
@@ -274,7 +429,7 @@ describe('ManageProductionOrdersPage Component', () => {
     });
   });
 
-  it('opens assign leader modal and submits leader assignment', async () => {
+  it('opens status update modal and submits execution status update', async () => {
     const user = userEvent.setup();
     render(<ManageProductionOrdersPage />);
 
@@ -282,23 +437,25 @@ describe('ManageProductionOrdersPage Component', () => {
       expect(screen.getByText('PO-20261124-0001')).toBeInTheDocument();
     });
 
-    const assignButtons = screen.getAllByRole('button', { name: /Phân công/i });
-    await user.click(assignButtons[0]);
+    expect(screen.queryByRole('button', { name: /Phân công/i })).not.toBeInTheDocument();
+
+    const statusButtons = screen.getAllByRole('button', { name: /Cập nhật trạng thái/i });
+    await user.click(statusButtons[0]);
 
     await waitFor(() => {
-      expect(screen.getByText('Phân Công Trưởng Nhóm')).toBeInTheDocument();
-      expect(screen.getByLabelText(/Chọn Trưởng nhóm sản xuất/i)).toBeInTheDocument();
+      expect(screen.getByText('Cập Nhật Trạng Thái Thực Hiện')).toBeInTheDocument();
+      expect(screen.getByLabelText(/Trạng thái thực hiện mới/i)).toBeInTheDocument();
     });
 
-    const leaderSelect = screen.getByLabelText(/Chọn Trưởng nhóm sản xuất/i);
-    await user.selectOptions(leaderSelect, '11');
+    const statusSelect = screen.getByLabelText(/Trạng thái thực hiện mới/i);
+    await user.selectOptions(statusSelect, 'SUBMITTED');
 
-    const submitAssignBtn = screen.getByRole('button', { name: /Lưu phân công/i });
-    await user.click(submitAssignBtn);
+    const submitStatusBtn = screen.getByRole('button', { name: /Lưu trạng thái/i });
+    await user.click(submitStatusBtn);
 
     await waitFor(() => {
-      expect(productionOrderService.assignLeader).toHaveBeenCalledWith(201, {
-        assigned_to: 11,
+      expect(productionOrderService.updateProductionOrderStatus).toHaveBeenCalledWith(201, {
+        status: 'SUBMITTED',
       });
     });
   });
@@ -341,6 +498,96 @@ describe('ManageProductionOrdersPage Component', () => {
       expect(productionOrderService.getProductionOrderDetail).toHaveBeenCalledWith(201);
       expect(screen.getByText(/Hồ sơ ảnh & Nghiệm thu —/i)).toBeInTheDocument();
       expect(screen.getByText(/Tất cả sản phẩm/i)).toBeInTheDocument();
+    });
+  });
+
+  it('displays order-level worker inspection images and note in both image modal and detail modal', async () => {
+    const user = userEvent.setup();
+    const orderUnderInspection = {
+      ...mockProductionOrders[0],
+      order_status: 'UNDER_INSPECTION',
+    };
+    const detailWithWorkerImages = {
+      ...orderUnderInspection,
+      generalInspectionImages: [
+        'https://res.cloudinary.com/demo/worker-finished-1.jpg',
+        'https://res.cloudinary.com/demo/worker-finished-2.jpg',
+      ],
+      inspectionImages: [
+        'https://res.cloudinary.com/demo/worker-finished-1.jpg',
+        'https://res.cloudinary.com/demo/worker-finished-2.jpg',
+      ],
+      inspectionNote: 'Đã sơn PU 3 lớp, mời Chủ xưởng kiểm tra',
+    };
+
+    productionOrderService.getProductionOrders.mockResolvedValueOnce({
+      data: [orderUnderInspection],
+      meta: { total: 1, totalPages: 1, page: 1, limit: 10 },
+    });
+    productionOrderService.getProductionOrderDetail.mockResolvedValue({
+      data: detailWithWorkerImages,
+    });
+
+    render(<ManageProductionOrdersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Duyệt ảnh/i })).toBeInTheDocument();
+      // Badge ở dòng lệnh phải đồng bộ sang "Chờ nghiệm thu" giống Quản lý đơn hàng
+      expect(screen.getAllByText('Chờ nghiệm thu').length).toBeGreaterThanOrEqual(2);
+    });
+
+    // 1. Mở Modal Hồ sơ ảnh & Nghiệm thu (mặc định tab Tất cả sản phẩm)
+    // Đã bỏ khối Hồ sơ ảnh chung toàn lệnh, ảnh thợ gửi nằm thẳng dưới Ảnh thành phẩm thực tế
+    await user.click(screen.getByRole('button', { name: /Duyệt ảnh/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Hồ sơ ảnh chung toàn lệnh')).not.toBeInTheDocument();
+      expect(screen.getByText('Ảnh thành phẩm thực tế (2):')).toBeInTheDocument();
+      expect(screen.getByText('Theo hồ sơ chung')).toBeInTheDocument();
+      expect(screen.getByText(/Đã sơn PU 3 lớp, mời Chủ xưởng kiểm tra/i)).toBeInTheDocument();
+      const imgs = screen.getAllByAltText(/Thành phẩm/i);
+      expect(imgs).toHaveLength(2);
+      expect(imgs[0]).toHaveAttribute('src', 'https://res.cloudinary.com/demo/worker-finished-1.jpg');
+    });
+
+    // 2. Chuyển sang tab từng món — vẫn đọc được ảnh toàn lệnh thợ gửi
+    await user.click(screen.getByRole('button', { name: /#1\. Tủ quần áo gỗ sồi Nga 4 cánh/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Ảnh thành phẩm thực tế (2)')).toBeInTheDocument();
+      expect(screen.getByText('Ảnh thành phẩm toàn lệnh từ thợ (2)')).toBeInTheDocument();
+      expect(screen.queryByText(/Thợ đang gia công, chưa nộp ảnh nghiệm thu/i)).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Đóng hồ sơ ảnh' }));
+
+    // 3. Mở Modal Chi tiết lệnh gia công — bỏ khối đối chiếu toàn lệnh thừa, giữ ảnh thợ nộp ở thẻ sản phẩm
+    await user.click(screen.getByRole('button', { name: /Chi tiết/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Ảnh đối chiếu toàn lệnh và phản hồi từ thợ')).not.toBeInTheDocument();
+      expect(screen.getByText('Ảnh thành phẩm thợ nộp (2)')).toBeInTheDocument();
+      expect(screen.getByText('Theo hồ sơ chung')).toBeInTheDocument();
+    });
+  });
+
+  it('uses meta.counts for status tab badges when backend provides counts across all tabs', async () => {
+    productionOrderService.getProductionOrders.mockResolvedValueOnce({
+      data: [mockProductionOrders[0]],
+      meta: {
+        total: 12,
+        totalPages: 2,
+        page: 1,
+        limit: 10,
+        counts: { ALL: 12, ASSIGNED: 2, IN_PROGRESS: 4, SUBMITTED: 3, COMPLETED: 2, CANCELLED: 1 },
+      },
+    });
+
+    render(<ManageProductionOrdersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Tất cả lệnh 12/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Chờ nghiệm thu 3/i })).toBeInTheDocument();
     });
   });
 });

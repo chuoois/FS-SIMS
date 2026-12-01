@@ -17,6 +17,8 @@ const { findUserAccountByEmail } = require('../models/userAccount.model');
 const { findUserRoleByCode } = require('../models/userRole.model');
 const { createRefreshToken } = require('../models/refreshToken.model');
 const { validateLoginInput } = require('../utils/validators');
+const { ApiError } = require('../utils/ApiError');
+const { buildSuccessResponse } = require('../utils/successResponse');
 
 const ACCESS_TOKEN_EXPIRES = '15m'; // 15 phút
 const REFRESH_TOKEN_EXPIRES_MS = 7 * 24 * 60 * 60 * 1000; // 7 ngày
@@ -50,37 +52,34 @@ async function getStaffRoleIds() {
 // =========================================================
 // POST /api/staff-auth/login
 // =========================================================
-async function staffLogin(req, res) {
+async function staffLogin(req, res, next) {
   const validationError = validateLoginInput(req.body);
   if (validationError) {
-    return res.status(400).json({ message: validationError });
+    return next ? next(new ApiError(400, validationError)) : res.status(400).json({ message: validationError });
   }
 
-  const email = req.body.email.trim().toLowerCase();
+  const email = req.body.email ? req.body.email.trim().toLowerCase() : '';
   const { password } = req.body;
 
   try {
     const account = await findUserAccountByEmail(email);
     if (!account) {
-      return res.status(404).json({ message: 'Tài khoản không tồn tại' });
+      throw new ApiError(404, 'Tài khoản không tồn tại');
     }
 
     if (account.status !== 'ACTIVE') {
-      return res.status(403).json({ message: 'Tài khoản đã bị vô hiệu hóa' });
+      throw new ApiError(403, 'Tài khoản đã bị vô hiệu hóa');
     }
 
     // ── Kiểm tra role: chỉ cho phép nhân sự ──
     const staffRoleIds = await getStaffRoleIds();
     if (!staffRoleIds.includes(Number(account.role_id))) {
-      return res.status(403).json({
-        message:
-         'Tài khoản này không được cấp quyền truy cập.Vui lòng liên hệ quản trị viên',
-      });
+      throw new ApiError(403, 'Tài khoản này không được cấp quyền truy cập. Vui lòng liên hệ quản trị viên');
     }
 
     const isPasswordValid = await bcrypt.compare(password, account.password_hash);
     if (!isPasswordValid) {
-      return res.status(401).json({ message: 'Email hoặc mật khẩu không đúng' });
+      throw new ApiError(401, 'Email hoặc mật khẩu không đúng');
     }
 
     const tokenPayload = {
@@ -110,18 +109,25 @@ async function staffLogin(req, res) {
       maxAge: REFRESH_TOKEN_EXPIRES_MS,
     });
 
-    return res.status(200).json({
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
       message: 'Đăng nhập nhân viên thành công',
-      accessToken,
-      user: {
-        userAccountId: account.user_account_id,
-        email: account.email,
-        fullName: account.full_name,
-        roleId: account.role_id,
-        avatarUrl: account.avatar_url || null,
+      data: {
+        accessToken,
+        user: {
+          userAccountId: account.user_account_id,
+          email: account.email,
+          fullName: account.full_name,
+          roleId: account.role_id,
+          avatarUrl: account.avatar_url || null,
+        },
       },
-    });
+      req,
+    }));
   } catch (error) {
+    if (next) {
+      return next(error instanceof ApiError ? error : new ApiError(500, 'Lỗi máy chủ, vui lòng thử lại'));
+    }
     console.error('[staffAuthController.staffLogin]', error);
     return res.status(500).json({ message: 'Lỗi máy chủ, vui lòng thử lại' });
   }

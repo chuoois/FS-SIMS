@@ -17,9 +17,11 @@ function getErrorForNext(error, detail) {
 
 function toCustomerOrderRequestDTO(raw) {
   const request = raw.toJSON ? raw.toJSON() : raw;
+  const items = request.items || [];
   return {
     requestId: request.request_id,
     requestCode: request.request_code,
+    orderType: request.order_type || 'CUSTOM',
     title: request.title,
     description: request.description,
     contactName: request.contact_name,
@@ -30,9 +32,16 @@ function toCustomerOrderRequestDTO(raw) {
     budgetMin: request.budget_min,
     budgetMax: request.budget_max,
     quotedPrice: request.quoted_price,
+    totalAmount: request.order_type === 'READY'
+      ? items.reduce(
+          (total, item) =>
+            total + Number(item.quantity || 0) * Number(item.unit_price || 0),
+          0
+        )
+      : null,
     rejectReason: request.reject_reason,
     createdAt: request.createdate,
-    items: (request.items || []).map((item) => ({
+    items: items.map((item) => ({
       requestItemId: item.request_item_id,
       itemName: item.item_name,
       quantity: item.quantity,

@@ -162,14 +162,14 @@ export const ManageProductsPage = () => {
     try {
       const res = await createProductMaterial({ material_name: name, ...extra });
       const newMat = res.data;
-      toast.success(`Đã thêm chất liệu mới: "${newMat.material_name}"`);
+      toast.success(res?.message || `Đã thêm chất liệu mới: "${newMat.material_name}"`);
       setMetadata((prev) => ({
         ...prev,
         materials: [...(prev.materials || []).filter((m) => m.material_id !== newMat.material_id), newMat],
       }));
       return newMat;
     } catch (err) {
-      const errorMsg = err.response?.data?.message || err.message || 'Lỗi khi thêm chất liệu mới';
+      const errorMsg = err.response?.data?.detail || err.response?.data?.message || err.message || 'Lỗi khi thêm chất liệu mới';
       toast.error(errorMsg);
       throw err;
     }
@@ -180,14 +180,14 @@ export const ManageProductsPage = () => {
     try {
       const res = await createProductColor({ color_name: name, ...extra });
       const newCol = res.data;
-      toast.success(`Đã thêm màu sắc mới: "${newCol.color_name}"`);
+      toast.success(res?.message || `Đã thêm màu sắc mới: "${newCol.color_name}"`);
       setMetadata((prev) => ({
         ...prev,
         colors: [...(prev.colors || []).filter((c) => c.color_id !== newCol.color_id), newCol],
       }));
       return newCol;
     } catch (err) {
-      const errorMsg = err.response?.data?.message || err.message || 'Lỗi khi thêm màu sắc mới';
+      const errorMsg = err.response?.data?.detail || err.response?.data?.message || err.message || 'Lỗi khi thêm màu sắc mới';
       toast.error(errorMsg);
       throw err;
     }
@@ -210,16 +210,26 @@ export const ManageProductsPage = () => {
         if (statusFilter !== 'ALL') params.status = statusFilter;
 
         const res = await getProducts(params);
-        setProducts(res.data || []);
-        if (res.pagination) {
-          setPagination(res.pagination);
-          setCurrentPage(res.pagination.currentPage);
-          if (res.pagination.itemsPerPage) {
-            setPageSize(res.pagination.itemsPerPage);
+        setProducts(Array.isArray(res.data) ? res.data : []);
+        const meta = res.meta || res.pagination;
+        if (meta) {
+          const totalItems = meta.total ?? meta.totalItems ?? 0;
+          const totalPages = meta.totalPages ?? 1;
+          const pageNum = meta.page ?? meta.currentPage ?? 1;
+          const limitNum = meta.limit ?? meta.itemsPerPage ?? pageSize;
+          setPagination({
+            totalItems,
+            totalPages,
+            currentPage: pageNum,
+            itemsPerPage: limitNum,
+          });
+          setCurrentPage(pageNum);
+          if (limitNum) {
+            setPageSize(limitNum);
           }
         }
       } catch (error) {
-        toast.error(error.response?.data?.message || 'Không thể tải danh sách sản phẩm');
+        toast.error(error.response?.data?.detail || error.response?.data?.message || 'Không thể tải danh sách sản phẩm');
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -272,10 +282,10 @@ export const ManageProductsPage = () => {
       const res = await getNextProductCode();
       if (res?.data?.nextCode) {
         setForm((prev) => ({ ...prev, product_code: res.data.nextCode }));
-        toast.success(`Đã tạo mã gợi ý: ${res.data.nextCode}`);
+        toast.success(res?.message || `Đã tạo mã gợi ý: ${res.data.nextCode}`);
       }
-    } catch {
-      toast.error('Không thể tự động sinh mã sản phẩm');
+    } catch (err) {
+      toast.error(err.response?.data?.detail || err.response?.data?.message || 'Không thể tự động sinh mã sản phẩm');
     }
   };
 
@@ -483,7 +493,7 @@ export const ManageProductsPage = () => {
       setNewChildImageFile(null);
       setNewChildImagePreview(null);
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Lỗi khi tạo sản phẩm con');
+      toast.error(error.response?.data?.detail || error.response?.data?.message || 'Lỗi khi tạo sản phẩm con');
     } finally {
       setIsCreatingChild(false);
     }
@@ -556,7 +566,7 @@ export const ManageProductsPage = () => {
       fetchProductsList(1);
       loadInitialData();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Lỗi khi tạo sản phẩm');
+      toast.error(error.response?.data?.detail || error.response?.data?.message || 'Lỗi khi tạo sản phẩm');
     } finally {
       setSubmitting(false);
     }
@@ -748,7 +758,7 @@ export const ManageProductsPage = () => {
       fetchProductsList(currentPage);
       loadInitialData();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Lỗi khi cập nhật sản phẩm');
+      toast.error(error.response?.data?.detail || error.response?.data?.message || 'Lỗi khi cập nhật sản phẩm');
     } finally {
       setSubmitting(false);
     }
@@ -761,7 +771,7 @@ export const ManageProductsPage = () => {
     try {
       const res = await getProductDetail(p.productId);
       if (res?.data) setSelectedProduct(res.data);
-      if (res?.usage) setSelectedUsage(res.usage);
+      if (res?.data?.usage || res?.usage) setSelectedUsage(res?.data?.usage || res?.usage);
     } catch {
       // ignore
     }
@@ -774,7 +784,7 @@ export const ManageProductsPage = () => {
     setIsDeleteOpen(true);
     try {
       const res = await getProductDetail(p.productId);
-      if (res?.usage) setSelectedUsage(res.usage);
+      if (res?.data?.usage || res?.usage) setSelectedUsage(res?.data?.usage || res?.usage);
     } catch {
       // ignore
     }
@@ -790,7 +800,7 @@ export const ManageProductsPage = () => {
       fetchProductsList(currentPage);
       loadInitialData();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Không thể xóa sản phẩm này');
+      toast.error(error.response?.data?.detail || error.response?.data?.message || 'Không thể xóa sản phẩm này');
     } finally {
       setSubmitting(false);
     }
@@ -3013,10 +3023,14 @@ export const ManageProductsPage = () => {
                 <button
                   type="button"
                   onClick={async () => {
-                    await updateProduct(selectedProduct.productId, { status: 'INACTIVE' });
-                    toast.success('Đã chuyển trạng thái sang Ngừng kinh doanh!');
-                    setIsDeleteOpen(false);
-                    fetchProductsList(currentPage);
+                    try {
+                      const res = await updateProduct(selectedProduct.productId, { status: 'INACTIVE' });
+                      toast.success(res?.message || 'Đã chuyển trạng thái sang Ngừng kinh doanh!');
+                      setIsDeleteOpen(false);
+                      fetchProductsList(currentPage);
+                    } catch (error) {
+                      toast.error(error.response?.data?.detail || error.response?.data?.message || 'Không thể cập nhật trạng thái');
+                    }
                   }}
                   className="rounded-lg bg-amber-800 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-900 shadow-xs transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                 >

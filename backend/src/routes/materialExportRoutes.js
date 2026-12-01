@@ -9,7 +9,6 @@ const {
   getMaterialExports,
   getMaterialExportSummary,
   getNextMaterialExportCode,
-  getProductionOrdersList,
   getMaterialExportById,
   createMaterialExport,
   updateMaterialExport,
@@ -31,10 +30,7 @@ router.get('/summary', getMaterialExportSummary);
 // 2. GET /api/material-exports/next-code - Lấy mã phiếu xuất tự sinh tiếp theo
 router.get('/next-code', getNextMaterialExportCode);
 
-// 3. GET /api/material-exports/production-orders - Lấy danh sách lệnh gia công khả dụng
-router.get('/production-orders', getProductionOrdersList);
-
-// 4. GET /api/material-exports - Danh sách phiếu xuất kho (tìm kiếm, lọc, phân trang)
+// 3. GET /api/material-exports - Danh sách phiếu xuất kho (tìm kiếm, lọc, phân trang)
 router.get('/', getMaterialExports);
 
 // 5. GET /api/material-exports/:id - Chi tiết phiếu xuất kho & mặt hàng

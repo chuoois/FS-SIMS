@@ -42,6 +42,7 @@ const {
   getWarehouseProducts,
   getProductDetail,
 } = require('../src/controllers/saleOrderController');
+const { buildOrderSettlementUpdate } = require('../src/utils/saleOrderValidator');
 
 function createResponse() {
   const res = {
@@ -162,6 +163,9 @@ describe('saleOrderController', () => {
         })
       );
       expect(getOrdersModel).toHaveBeenCalledTimes(1);
+      expect(getOrdersModel).toHaveBeenCalledWith(
+        expect.objectContaining({ excludeCancelled: true })
+      );
     });
   });
 
@@ -258,6 +262,101 @@ describe('saleOrderController', () => {
       expect(completeDeliveryModel).toHaveBeenCalledTimes(1);
       expect(completeDeliveryModel).toHaveBeenCalledWith(100, expect.any(Object));
     });
+
+    test('UTCID02 - SALE completes order and forwards settlement confirmation & paymentNote', async () => {
+      const req = createRequest({
+        params: { id: '100' },
+        body: {
+          settleRemaining: true,
+          paymentNote: 'Đã thu đủ phần còn lại',
+        },
+      });
+      const res = createResponse();
+      completeDeliveryModel.mockResolvedValue({
+        order_id: 100,
+        status: 'COMPLETED',
+        total_amount: 10000000,
+        deposit_amount: 3000000,
+        paid_amount: 10000000,
+        items: [],
+      });
+
+      await completeOrder(req, res);
+
+      expect(completeDeliveryModel).toHaveBeenCalledWith(100, {
+        updatedBy: 'sales@fssims.local',
+        settleRemaining: true,
+        paymentNote: 'Đã thu đủ phần còn lại',
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: 'COMPLETED',
+            paidAmount: 10000000,
+            remainingAmount: 0,
+          }),
+        })
+      );
+    });
+
+    test('UTCID03 - Returns 400 when completeDelivery rejects unpaid order without settlement confirmation', async () => {
+      const req = createRequest({
+        params: { id: '100' },
+        body: { settleRemaining: false },
+      });
+      const res = createResponse();
+      completeDeliveryModel.mockRejectedValue(
+        new Error('Đơn hàng còn thiếu 7.000.000 đ chưa tất toán. Vui lòng xác nhận thu đủ trước khi hoàn tất.')
+      );
+
+      await completeOrder(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('chưa tất toán'),
+        })
+      );
+    });
+  });
+
+  describe('buildOrderSettlementUpdate', () => {
+    test('settles remaining balance to totalAmount and appends settlement note', () => {
+      const result = buildOrderSettlementUpdate(
+        { total_amount: 15000000, paid_amount: 5000000, note: 'Cọc đợt 1' },
+        { settleRemaining: true, paymentNote: 'Đã nhận đủ khi giao' }
+      );
+
+      expect(result.isValid).toBe(true);
+      expect(result.value.remainingAmount).toBe(10000000);
+      expect(result.value.nextPaidAmount).toBe(15000000);
+      expect(result.value.nextNote).toContain('Cọc đợt 1');
+      expect(result.value.nextNote).toContain('[Tất toán -');
+      expect(result.value.nextNote).toContain('Đã nhận đủ khi giao');
+    });
+
+    test('rejects settlement when remaining > 0 and settleRemaining is false', () => {
+      const result = buildOrderSettlementUpdate(
+        { total_amount: 10000000, paid_amount: 3000000 },
+        { settleRemaining: false }
+      );
+
+      expect(result.isValid).toBe(false);
+      expect(result.error).toContain('chưa tất toán');
+    });
+
+    test('keeps paid_amount unchanged when order is already fully paid', () => {
+      const result = buildOrderSettlementUpdate(
+        { total_amount: 4200000, paid_amount: 4200000, note: null },
+        { settleRemaining: true }
+      );
+
+      expect(result.isValid).toBe(true);
+      expect(result.value.remainingAmount).toBe(0);
+      expect(result.value.nextPaidAmount).toBe(4200000);
+      expect(result.value.nextNote).toBeNull();
+    });
   });
 
   describe('getWarehouseProducts', () => {
@@ -297,7 +396,7 @@ describe('saleOrderController', () => {
   });
 
   describe('getProductDetail', () => {
-    test('UTCID30 - SALE views counter product details by productId successfully (accounting for hold_quantity)', async () => {
+    test('UTCID01 - SALE views counter product details by productId successfully (accounting for hold_quantity)', async () => {
       // Arrange
       const req = createRequest({ params: { id: '1' } });
       const res = createResponse();

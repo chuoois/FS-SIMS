@@ -5,6 +5,7 @@
 // =========================================================
 
 const PHONE_REGEX = /^[0-9+\-\s()]{7,20}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Validate dữ liệu đầu vào khi sale tạo hợp đồng OFFLINE tại quầy
@@ -178,9 +179,252 @@ function validateCreateOrderFromContractInput(contractId) {
 }
 
 /**
+ * Validate dữ liệu đầu vào khi hủy yêu cầu khách hàng (Owner)
+ */
+function validateCancelRequestInput(requestId, data = {}) {
+  const rawId = String(requestId ?? '').trim();
+  const parsedId = /^\d+$/.test(rawId) ? Number(rawId) : NaN;
+  if (!Number.isInteger(parsedId) || parsedId <= 0) {
+    return { isValid: false, error: 'Mã yêu cầu không hợp lệ.' };
+  }
+
+  const rawReason = data?.reason ?? data?.reject_reason ?? data?.cancel_reason;
+  let reason = null;
+
+  if (rawReason !== undefined && rawReason !== null) {
+    if (typeof rawReason !== 'string') {
+      return { isValid: false, error: 'Lý do hủy yêu cầu không hợp lệ.' };
+    }
+    const trimmed = rawReason.trim();
+    if (trimmed.length > 500) {
+      return { isValid: false, error: 'Lý do hủy yêu cầu không được vượt quá 500 ký tự.' };
+    }
+    reason = trimmed || null;
+  }
+
+  return {
+    isValid: true,
+    value: {
+      requestId: parsedId,
+      reason,
+    },
+  };
+}
+
+const MAX_ORDER_AMOUNT_VND = 2000000000;
+
+/**
+ * Tính tổng giá chốt cuối cùng từ danh sách sản phẩm (đơn giá * số lượng)
+ */
+function calculateQuotedPrice(items = []) {
+  return (items || []).reduce((sum, item) => {
+    const price = Math.max(0, Number(item.unitPrice ?? item.unit_price) || 0);
+    const qty = Math.max(1, Number(item.quantity) || 1);
+    return sum + Math.round(price) * qty;
+  }, 0);
+}
+
+/**
+ * Validate dữ liệu đầu vào khi Chủ xưởng chốt giá cuối cùng cho yêu cầu (CUSTOM)
+ */
+function validateFinalizeQuoteInput(requestId, data = {}) {
+  const rawId = String(requestId ?? '').trim();
+  const parsedId = /^\d+$/.test(rawId) ? Number(rawId) : NaN;
+  if (!Number.isInteger(parsedId) || parsedId <= 0) {
+    return { isValid: false, error: 'Mã yêu cầu không hợp lệ.' };
+  }
+
+  const rawItems = data?.items;
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    return { isValid: false, error: 'Vui lòng cung cấp danh sách đơn giá chốt cho từng sản phẩm.' };
+  }
+
+  const normalizedItems = [];
+  const seenIds = new Set();
+
+  for (let i = 0; i < rawItems.length; i++) {
+    const it = rawItems[i] || {};
+    const rawItemId = it.requestItemId ?? it.request_item_id;
+    const itemId = /^\d+$/.test(String(rawItemId ?? '').trim()) ? Number(rawItemId) : NaN;
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      return { isValid: false, error: `Sản phẩm thứ ${i + 1} có mã không hợp lệ.` };
+    }
+    if (seenIds.has(itemId)) {
+      return { isValid: false, error: 'Danh sách sản phẩm chốt giá bị trùng lặp.' };
+    }
+    seenIds.add(itemId);
+
+    const rawPrice = it.unitPrice ?? it.unit_price;
+    if (rawPrice === undefined || rawPrice === null || String(rawPrice).trim() === '') {
+      return { isValid: false, error: `Vui lòng nhập đơn giá chốt cho sản phẩm thứ ${i + 1}.` };
+    }
+    const parsedPrice = Number(rawPrice);
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      return { isValid: false, error: `Đơn giá chốt cho sản phẩm thứ ${i + 1} phải lớn hơn 0.` };
+    }
+    const roundedPrice = Math.round(parsedPrice);
+    if (roundedPrice > MAX_ORDER_AMOUNT_VND) {
+      return { isValid: false, error: `Đơn giá chốt cho sản phẩm thứ ${i + 1} vượt quá giới hạn cho phép.` };
+    }
+
+    normalizedItems.push({
+      requestItemId: itemId,
+      unitPrice: roundedPrice,
+    });
+  }
+
+  const rawNote = data?.note ?? data?.staffNote ?? data?.staff_note;
+  let note;
+  if (rawNote !== undefined) {
+    if (rawNote !== null && typeof rawNote !== 'string') {
+      return { isValid: false, error: 'Ghi chú chốt giá không hợp lệ.' };
+    }
+    const trimmed = rawNote ? rawNote.trim() : '';
+    if (trimmed.length > 500) {
+      return { isValid: false, error: 'Ghi chú chốt giá không được vượt quá 500 ký tự.' };
+    }
+    note = trimmed || null;
+  }
+
+  return {
+    isValid: true,
+    value: {
+      requestId: parsedId,
+      items: normalizedItems,
+      note,
+    },
+  };
+}
+
+/**
+ * Validate dữ liệu đầu vào khi Chủ xưởng điền đủ & gửi 1 lần toàn bộ bản thiết kế + quy cách + đơn giá chốt sang Sales
+ */
+function validateSubmitDesignAndQuoteInput(requestId, rawBody = {}, files = []) {
+  const rawId = String(requestId ?? '').trim();
+  const parsedId = /^\d+$/.test(rawId) ? Number(rawId) : NaN;
+  if (!Number.isInteger(parsedId) || parsedId <= 0) {
+    return { isValid: false, error: 'Mã yêu cầu không hợp lệ.' };
+  }
+
+  let parsedItems = rawBody?.items;
+  if (typeof parsedItems === 'string') {
+    try {
+      parsedItems = JSON.parse(parsedItems);
+    } catch {
+      return { isValid: false, error: 'Dữ liệu danh sách sản phẩm không đúng định dạng JSON.' };
+    }
+  }
+
+  if (!Array.isArray(parsedItems) || parsedItems.length === 0) {
+    return { isValid: false, error: 'Vui lòng cung cấp đầy đủ thông tin thiết kế và đơn giá cho từng sản phẩm.' };
+  }
+
+  const normalizedItems = [];
+  const seenIds = new Set();
+
+  for (let i = 0; i < parsedItems.length; i++) {
+    const it = parsedItems[i] || {};
+    const rawItemId = it.requestItemId ?? it.request_item_id;
+    const itemId = /^\d+$/.test(String(rawItemId ?? '').trim()) ? Number(rawItemId) : NaN;
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      return { isValid: false, error: `Sản phẩm thứ ${i + 1} có mã không hợp lệ.` };
+    }
+    if (seenIds.has(itemId)) {
+      return { isValid: false, error: 'Danh sách sản phẩm gửi đi bị trùng lặp.' };
+    }
+    seenIds.add(itemId);
+
+    const rawDesc = it.description ?? it.technicalNotes ?? it.technical_notes;
+    if (typeof rawDesc !== 'string' || !rawDesc.trim()) {
+      return { isValid: false, error: `Vui lòng nhập mô tả quy cách kỹ thuật cho sản phẩm thứ ${i + 1}.` };
+    }
+    const trimmedDesc = rawDesc.trim();
+    if (trimmedDesc.length > 500) {
+      return { isValid: false, error: `Mô tả quy cách kỹ thuật cho sản phẩm thứ ${i + 1} không được vượt quá 500 ký tự.` };
+    }
+
+    const rawPrice = it.unitPrice ?? it.unit_price;
+    if (rawPrice === undefined || rawPrice === null || String(rawPrice).trim() === '') {
+      return { isValid: false, error: `Vui lòng nhập đơn giá chốt cho sản phẩm thứ ${i + 1}.` };
+    }
+    const parsedPrice = Number(rawPrice);
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      return { isValid: false, error: `Đơn giá chốt cho sản phẩm thứ ${i + 1} phải lớn hơn 0.` };
+    }
+    const roundedPrice = Math.round(parsedPrice);
+    if (roundedPrice > MAX_ORDER_AMOUNT_VND) {
+      return { isValid: false, error: `Đơn giá chốt cho sản phẩm thứ ${i + 1} vượt quá giới hạn cho phép.` };
+    }
+
+    normalizedItems.push({
+      requestItemId: itemId,
+      description: trimmedDesc,
+      unitPrice: roundedPrice,
+    });
+  }
+
+  const fileList = Array.isArray(files) ? files : [];
+  let fileItemIds = [];
+  if (fileList.length > 0) {
+    let rawFileItemIds = rawBody?.file_item_ids ?? rawBody?.fileItemIds;
+    if (typeof rawFileItemIds === 'string') {
+      const trimmedFileIds = rawFileItemIds.trim();
+      if (trimmedFileIds.startsWith('[')) {
+        try {
+          rawFileItemIds = JSON.parse(trimmedFileIds);
+        } catch {
+          return { isValid: false, error: 'Danh sách ánh xạ file bản vẽ không hợp lệ.' };
+        }
+      } else if (trimmedFileIds) {
+        rawFileItemIds = [trimmedFileIds];
+      } else {
+        rawFileItemIds = [];
+      }
+    } else if (rawFileItemIds !== undefined && !Array.isArray(rawFileItemIds)) {
+      rawFileItemIds = [rawFileItemIds];
+    }
+
+    if (!Array.isArray(rawFileItemIds) || rawFileItemIds.length !== fileList.length) {
+      return { isValid: false, error: 'Thông tin sản phẩm gắn với từng file bản vẽ chưa khớp.' };
+    }
+
+    for (let i = 0; i < rawFileItemIds.length; i++) {
+      const fid = /^\d+$/.test(String(rawFileItemIds[i] ?? '').trim()) ? Number(rawFileItemIds[i]) : NaN;
+      if (!Number.isInteger(fid) || fid <= 0 || !seenIds.has(fid)) {
+        return { isValid: false, error: `File bản vẽ thứ ${i + 1} không gắn với sản phẩm hợp lệ.` };
+      }
+      fileItemIds.push(fid);
+    }
+  }
+
+  const rawNote = rawBody?.note ?? rawBody?.staffNote ?? rawBody?.staff_note;
+  let note;
+  if (rawNote !== undefined) {
+    if (rawNote !== null && typeof rawNote !== 'string') {
+      return { isValid: false, error: 'Ghi chú chốt giá không hợp lệ.' };
+    }
+    const trimmed = rawNote ? rawNote.trim() : '';
+    if (trimmed.length > 500) {
+      return { isValid: false, error: 'Ghi chú chốt giá không được vượt quá 500 ký tự.' };
+    }
+    note = trimmed || null;
+  }
+
+  return {
+    isValid: true,
+    value: {
+      requestId: parsedId,
+      items: normalizedItems,
+      fileItemIds,
+      note,
+    },
+  };
+}
+
+/**
  * Validate dữ liệu đầu vào khi Sales tạo đơn đặt hàng may đo/thiết kế (Order Request)
  */
-function validateCreateSalesRequestInput(data = {}) {
+function validateCreateSalesRequestInput(data = {}, { isUpdate = false } = {}) {
   const {
     customerAccountId,
     contactName,
@@ -197,6 +441,9 @@ function validateCreateSalesRequestInput(data = {}) {
     images = [],
   } = data;
 
+  if (!title || typeof title !== 'string' || !title.trim()) {
+    return { isValid: false, error: 'Tên đơn hàng là bắt buộc.' };
+  }
   if (!contactName || typeof contactName !== 'string' || !contactName.trim()) {
     return { isValid: false, error: 'Họ tên khách hàng là bắt buộc.' };
   }
@@ -205,6 +452,18 @@ function validateCreateSalesRequestInput(data = {}) {
   }
   if (!PHONE_REGEX.test(contactPhone.trim())) {
     return { isValid: false, error: 'Số điện thoại khách hàng không hợp lệ.' };
+  }
+  if (!contactEmail || typeof contactEmail !== 'string' || !contactEmail.trim()) {
+    return { isValid: false, error: 'Địa chỉ email khách hàng là bắt buộc.' };
+  }
+  if (!EMAIL_REGEX.test(contactEmail.trim())) {
+    return { isValid: false, error: 'Địa chỉ email khách hàng không đúng định dạng.' };
+  }
+  if (!deliveryAddress || typeof deliveryAddress !== 'string' || !deliveryAddress.trim()) {
+    return { isValid: false, error: 'Địa chỉ giao hàng là bắt buộc.' };
+  }
+  if (!expectedDate || !String(expectedDate).trim()) {
+    return { isValid: false, error: 'Ngày hẹn hoàn thiện là bắt buộc.' };
   }
 
   if (!Array.isArray(items) || items.length === 0) {
@@ -217,28 +476,62 @@ function validateCreateSalesRequestInput(data = {}) {
     if (!name || typeof name !== 'string' || !name.trim()) {
       return { isValid: false, error: `Sản phẩm thứ ${i + 1} phải có tên sản phẩm.` };
     }
+    const categoryId = Number(it.categoryId ?? it.category_id);
+    if (!categoryId || isNaN(categoryId) || categoryId <= 0) {
+      return { isValid: false, error: `Sản phẩm "${name}" phải chọn danh mục.` };
+    }
+    const roomId = Number(it.roomId ?? it.room_id);
+    if (!roomId || isNaN(roomId) || roomId <= 0) {
+      return { isValid: false, error: `Sản phẩm "${name}" phải chọn không gian phòng.` };
+    }
+    const materialId = Number(it.materialId ?? it.material_id);
+    if (!materialId || isNaN(materialId) || materialId <= 0) {
+      return { isValid: false, error: `Sản phẩm "${name}" phải chọn chất liệu gỗ.` };
+    }
+    const colorId = Number(it.colorId ?? it.color_id);
+    if (!colorId || isNaN(colorId) || colorId <= 0) {
+      return { isValid: false, error: `Sản phẩm "${name}" phải chọn màu sắc.` };
+    }
     const qty = Number(it.quantity);
     if (isNaN(qty) || qty <= 0) {
       return { isValid: false, error: `Số lượng của sản phẩm "${name}" phải lớn hơn 0.` };
     }
+    const lengthCm = Number(it.lengthCm ?? it.length_cm);
+    if (isNaN(lengthCm) || lengthCm <= 0) {
+      return { isValid: false, error: `Chiều dài (cm) của sản phẩm "${name}" phải lớn hơn 0.` };
+    }
+    const widthCm = Number(it.widthCm ?? it.width_cm);
+    if (isNaN(widthCm) || widthCm <= 0) {
+      return { isValid: false, error: `Chiều rộng (cm) của sản phẩm "${name}" phải lớn hơn 0.` };
+    }
+    const heightCm = Number(it.heightCm ?? it.height_cm);
+    if (isNaN(heightCm) || heightCm <= 0) {
+      return { isValid: false, error: `Chiều cao (cm) của sản phẩm "${name}" phải lớn hơn 0.` };
+    }
+    const unitPrice = Number(it.unitPrice ?? it.unit_price);
+    if (isNaN(unitPrice) || unitPrice <= 0) {
+      return { isValid: false, error: `Đơn giá tạm tính của sản phẩm "${name}" phải lớn hơn 0.` };
+    }
+    const technicalNotes = it.technicalNotes ?? it.technical_notes ?? it.description;
+    if (!technicalNotes || typeof technicalNotes !== 'string' || !technicalNotes.trim()) {
+      return { isValid: false, error: `Mô tả chi tiết & yêu cầu kỹ thuật của sản phẩm "${name}" là bắt buộc.` };
+    }
   }
 
-  // Ngày hẹn giao / mong muốn hoàn thiện (nếu nhập thì phải không ở quá khứ và cách ít nhất 10 ngày)
-  if (expectedDate && String(expectedDate).trim()) {
-    const expDateObj = new Date(String(expectedDate).trim());
-    if (isNaN(expDateObj.getTime())) {
-      return { isValid: false, error: 'Ngày hẹn giao hàng không đúng định dạng.' };
-    }
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const targetExpDate = new Date(expDateObj.getFullYear(), expDateObj.getMonth(), expDateObj.getDate());
-    const diffDays = Math.round((targetExpDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    if (diffDays < 0) {
-      return { isValid: false, error: 'Ngày hẹn giao hàng không thể ở trong quá khứ.' };
-    }
-    if (diffDays < 10) {
-      return { isValid: false, error: 'Ngày hẹn giao hàng phải cách thời điểm tạo yêu cầu ít nhất 10 ngày.' };
-    }
+  // Ngày hẹn giao / mong muốn hoàn thiện (không ở quá khứ; khi tạo mới phải cách ít nhất 10 ngày)
+  const expDateObj = new Date(String(expectedDate).trim());
+  if (isNaN(expDateObj.getTime())) {
+    return { isValid: false, error: 'Ngày hẹn giao hàng không đúng định dạng.' };
+  }
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetExpDate = new Date(expDateObj.getFullYear(), expDateObj.getMonth(), expDateObj.getDate());
+  const diffDays = Math.round((targetExpDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) {
+    return { isValid: false, error: 'Ngày hẹn giao hàng không thể ở trong quá khứ.' };
+  }
+  if (!isUpdate && diffDays < 10) {
+    return { isValid: false, error: 'Ngày hẹn giao hàng phải cách thời điểm tạo yêu cầu ít nhất 10 ngày.' };
   }
 
   return {
@@ -247,16 +540,57 @@ function validateCreateSalesRequestInput(data = {}) {
       customerAccountId: customerAccountId ? Number(customerAccountId) : null,
       contactName: contactName.trim(),
       contactPhone: contactPhone.trim(),
-      contactEmail: contactEmail ? String(contactEmail).trim() : null,
-      deliveryAddress: deliveryAddress ? String(deliveryAddress).trim() : null,
-      title: title ? String(title).trim() : null,
+      contactEmail: contactEmail.trim(),
+      deliveryAddress: deliveryAddress.trim(),
+      title: title.trim(),
       description: description ? String(description).trim() : null,
       budgetMin: budgetMin !== undefined && budgetMin !== null ? Number(budgetMin) : null,
       budgetMax: budgetMax !== undefined && budgetMax !== null ? Number(budgetMax) : null,
-      expectedDate: expectedDate || null,
+      expectedDate: String(expectedDate).trim(),
       orderType: orderType || 'CUSTOM',
       items,
       images,
+    },
+  };
+}
+
+function buildOrderSettlementUpdate(
+  order,
+  { settleRemaining = true, paymentNote } = {}
+) {
+  const totalAmount = Math.max(0, Number(order?.total_amount) || 0);
+  const currentPaid = Math.max(0, Number(order?.paid_amount) || 0);
+  const remainingAmount = Math.max(0, totalAmount - currentPaid);
+
+  if (remainingAmount > 0 && settleRemaining === false) {
+    return {
+      isValid: false,
+      error: `Đơn hàng còn thiếu ${remainingAmount.toLocaleString('vi-VN')} đ chưa tất toán. Vui lòng xác nhận thu đủ trước khi hoàn tất.`,
+    };
+  }
+
+  const cleanNote = typeof paymentNote === 'string' ? paymentNote.trim() : '';
+
+  let settlementNoteLine = null;
+  if (remainingAmount > 0) {
+    const dateStr = new Date().toLocaleDateString('vi-VN');
+    settlementNoteLine = `[Tất toán - ${dateStr}]: Thu nốt ${remainingAmount.toLocaleString('vi-VN')}đ${cleanNote ? ` - ${cleanNote}` : ''}`;
+  } else if (cleanNote) {
+    settlementNoteLine = `[Hoàn tất]: ${cleanNote}`;
+  }
+
+  const nextNote = settlementNoteLine
+    ? (order?.note ? `${order.note}\n${settlementNoteLine}` : settlementNoteLine).slice(-490)
+    : (order?.note || null);
+
+  return {
+    isValid: true,
+    value: {
+      totalAmount,
+      previousPaidAmount: currentPaid,
+      remainingAmount,
+      nextPaidAmount: remainingAmount > 0 ? totalAmount : currentPaid,
+      nextNote,
     },
   };
 }
@@ -315,7 +649,11 @@ function classifyRequestImage(img, fallbackItemId = null) {
   const isOwner = Boolean(
     (createdBy && String(createdBy).toUpperCase().includes('OWNER')) ||
     (typeof url === 'string' && url.includes('design_files')) ||
-    (typeof img === 'object' && (img.imageType === 'OWNER_DESIGN' || img.isOwnerDesign))
+    (typeof img === 'object' && (
+      img.imageType === 'OWNER_DESIGN' ||
+      img.isOwnerDesign ||
+      String(img.image_type || img.imageType || '').toUpperCase() === 'DESIGN'
+    ))
   );
   const id = typeof img === 'object' ? (img.request_image_id || img.requestImageId || img.imageId || null) : null;
 
@@ -408,11 +746,75 @@ function mapOrderItemDesignFields(it, requestItems = [], totalOrderItems = 0) {
   };
 }
 
+/**
+ * Loại bỏ các tag/URL ảnh nghiệm thu ([Ảnh nghiệm thu]: ..., [INSPECTION_IMAGES]: ...)
+ * và URL Cloudinary còn sót khỏi chuỗi note hiển thị.
+ */
+function stripInspectionImageTagsFromNote(rawNote) {
+  if (!rawNote || typeof rawNote !== 'string') return null;
+
+  const cleaned = rawNote
+    .replace(/\[(?:Ảnh nghiệm thu|INSPECTION_IMAGES)\]:[^\n\r[]*/gi, '')
+    .replace(/https?:\/\/res\.cloudinary\.com\/[^\s,\]]+(?:,\s*https?:\/\/res\.cloudinary\.com\/[^\s,\]]+)*/gi, '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[,;\s]+|[,;\s]+$/g, '').replace(/\s{2,}/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+
+  return cleaned || null;
+}
+
+/**
+ * Lấy danh sách URL ảnh nghiệm thu của đơn hàng:
+ * - Ưu tiên bản ghi trong bảng customer_order_image (image_type = INSPECTION)
+ * - Fallback đọc từ note cũ nếu bảng chưa có ảnh
+ */
+function extractInspectionImagesFromOrder(order = {}) {
+  const seen = new Set();
+  const urls = [];
+  const addUrl = (rawUrl) => {
+    const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      urls.push(trimmed);
+    }
+  };
+
+  const tableImages =
+    order.inspectionImages ||
+    order.customerOrderImages ||
+    order.customerOrderImageOrderIdRecords;
+
+  if (Array.isArray(tableImages) && tableImages.length > 0) {
+    tableImages
+      .filter((img) => !img?.image_type || img.image_type === 'INSPECTION')
+      .forEach((img) => addUrl(typeof img === 'string' ? img : (img?.image_url || img?.imageUrl)));
+  }
+
+  if (urls.length === 0 && typeof order.note === 'string' && order.note) {
+    const imgMatches = Array.from(
+      order.note.matchAll(/\[(?:Ảnh nghiệm thu|INSPECTION_IMAGES)\]:\s*([^\n\r[]+)/gi)
+    );
+    const lastImgMatch = imgMatches[imgMatches.length - 1];
+    if (lastImgMatch && lastImgMatch[1]) {
+      lastImgMatch[1]
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => /^https?:\/\//i.test(s))
+        .forEach(addUrl);
+    }
+  }
+
+  return urls;
+}
+
 function toOrderDTO(raw) {
   if (!raw) return null;
   const order = raw.toJSON ? raw.toJSON() : raw;
   const designContext = extractOrderDesignContext(order);
   const rawOrderItems = order.items || [];
+  const inspectionImages = extractInspectionImagesFromOrder(order);
 
   return {
     orderId: order.order_id,
@@ -441,7 +843,8 @@ function toOrderDTO(raw) {
     staffName: order.staff?.full_name || null,
     leaderId: order.assigned_to,
     leaderName: order.leader?.full_name || order.staff?.full_name || null,
-    note: order.note,
+    inspectionImages,
+    note: stripInspectionImageTagsFromNote(order.note),
     createdAt: order.createdate,
     updatedAt: order.modifiedate,
     images: designContext.images,
@@ -482,6 +885,9 @@ function toRequestDTO(raw) {
     budgetMax: Number(req.budget_max ?? req.budgetMax) || 0,
     expectedDate: req.expected_date || req.expectedDate || null,
     status: req.status || 'PENDING',
+    quotedPrice: req.quoted_price != null ? Number(req.quoted_price) : (req.quotedPrice != null ? Number(req.quotedPrice) : null),
+    quotedAt: req.quoted_at || req.quotedAt || null,
+    designedAt: req.designed_at || req.designedAt || null,
     rejectReason: req.reject_reason || req.rejectReason || null,
     staffNote: req.staff_note || req.staffNote || null,
     assignedTo: req.assigned_to || req.assignedTo || null,
@@ -496,10 +902,10 @@ function toRequestDTO(raw) {
       const itRawImages = (it.images && Array.isArray(it.images) && it.images.length > 0)
         ? it.images
         : (req.images || []).filter((img) => {
-            const rId = img.request_item_id || img.requestItemId;
-            const itId = it.request_item_id || it.requestItemId;
-            return rId && itId && Number(rId) === Number(itId);
-          });
+          const rId = img.request_item_id || img.requestItemId;
+          const itId = it.request_item_id || it.requestItemId;
+          return rId && itId && Number(rId) === Number(itId);
+        });
 
       return {
         requestItemId: it.request_item_id || it.requestItemId,
@@ -523,7 +929,11 @@ function toRequestDTO(raw) {
           const isOwner = Boolean(
             (createdBy && String(createdBy).toUpperCase().includes('OWNER')) ||
             (typeof url === 'string' && url.includes('design_files')) ||
-            (typeof img === 'object' && (img.imageType === 'OWNER_DESIGN' || img.isOwnerDesign))
+            (typeof img === 'object' && (
+              img.imageType === 'OWNER_DESIGN' ||
+              img.isOwnerDesign ||
+              String(img.image_type || img.imageType || '').toUpperCase() === 'DESIGN'
+            ))
           );
 
           return {
@@ -566,11 +976,18 @@ module.exports = {
   validateCreateOfflineContractInput,
   validateSignContractInput,
   validateCreateOrderFromContractInput,
+  validateCancelRequestInput,
+  validateFinalizeQuoteInput,
+  validateSubmitDesignAndQuoteInput,
+  calculateQuotedPrice,
   validateCreateSalesRequestInput,
+  buildOrderSettlementUpdate,
   classifyRequestImage,
   findMatchingRequestItem,
   extractOrderDesignContext,
   mapOrderItemDesignFields,
+  stripInspectionImageTagsFromNote,
+  extractInspectionImagesFromOrder,
   toContractDTO,
   toOrderDTO,
   toRequestDTO,

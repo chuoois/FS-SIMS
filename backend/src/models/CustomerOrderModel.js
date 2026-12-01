@@ -4,6 +4,7 @@ const { CustomerOrderItem } = require('./CustomerOrderItemModel');
 const { Contract } = require('./ContractModel');
 const { ContractItem } = require('./ContractItemModel');
 const { Product } = require('./ProductModel');
+const { ProductSetItem } = require('./ProductSetItemModel');
 const { ProductCategory } = require('./ProductCategoryModel');
 const { ProductRoom } = require('./ProductRoomModel');
 const { ProductMaterial } = require('./ProductMaterialModel');
@@ -13,6 +14,10 @@ const { OrderRequest } = require('./OrderRequestModel');
 const { OrderRequestItem } = require('./OrderRequestItemModel');
 const { OrderRequestImage } = require('./OrderRequestImageModel');
 const { CustomerOrderImage } = require('./CustomerOrderImageModel');
+const {
+  buildOrderSettlementUpdate,
+  stripInspectionImageTagsFromNote,
+} = require('../utils/saleOrderValidator');
 
 const CustomerOrder = sequelize.define('CustomerOrder', {
   order_id: { type: DataTypes.BIGINT, allowNull: false, primaryKey: true, autoIncrement: true },
@@ -276,17 +281,69 @@ async function createOrderFromContract(contractId, { assignedTo, createBy } = {}
   }
 }
 
+function buildOrderItemProductInclude({ extraAttributes = [], required = undefined } = {}) {
+  const attributes = ['product_id', 'product_code', 'product_name', 'product_type', ...extraAttributes];
+  const nestedIncludes = [];
+
+  if (Product.associations?.setItems && typeof ProductSetItem === 'function') {
+    const itemProdIncludes = [];
+    if (Product.associations?.material) {
+      itemProdIncludes.push({
+        model: ProductMaterial,
+        as: 'material',
+        attributes: ['material_name'],
+        required: false,
+      });
+    }
+    if (Product.associations?.color) {
+      itemProdIncludes.push({
+        model: ProductColor,
+        as: 'color',
+        attributes: ['color_name', 'hex_value'],
+        required: false,
+      });
+    }
+
+    nestedIncludes.push({
+      model: ProductSetItem,
+      as: 'setItems',
+      required: false,
+      include: [
+        {
+          model: Product,
+          as: 'itemProduct',
+          attributes: [
+            'product_id',
+            'product_code',
+            'product_name',
+            'description',
+            'length_cm',
+            'width_cm',
+            'height_cm',
+            'image_url',
+          ],
+          ...(itemProdIncludes.length > 0 ? { include: itemProdIncludes } : {}),
+        },
+      ],
+    });
+  }
+
+  return {
+    model: Product,
+    as: 'product',
+    attributes,
+    ...(required !== undefined ? { required } : {}),
+    ...(nestedIncludes.length > 0 ? { include: nestedIncludes } : {}),
+  };
+}
+
 /**
  * Tìm đơn hàng theo ID
  */
 async function findOrderById(orderId) {
   const itemInclude = [];
   if (CustomerOrderItem.associations?.product) {
-    itemInclude.push({
-      model: Product,
-      as: 'product',
-      attributes: ['product_id', 'product_code', 'product_name', 'price', 'image_url'],
-    });
+    itemInclude.push(buildOrderItemProductInclude({ extraAttributes: ['price', 'image_url'] }));
   }
   if (CustomerOrderItem.associations?.category) {
     itemInclude.push({ model: ProductCategory, as: 'category', attributes: ['category_id', 'category_name'] });
@@ -324,12 +381,12 @@ async function findOrderById(orderId) {
         },
         ...(CustomerOrder.associations?.inspectionImages
           ? [
-              {
-                model: CustomerOrderImage,
-                as: 'inspectionImages',
-                required: false,
-              },
-            ]
+            {
+              model: CustomerOrderImage,
+              as: 'inspectionImages',
+              required: false,
+            },
+          ]
           : []),
       ],
     });
@@ -454,14 +511,27 @@ async function getOrdersWithPagination({
   order_code,
   customer_name,
   sort = 'NEWEST',
+  excludeCancelled = false,
 } = {}) {
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
   const offset = (pageNum - 1) * limitNum;
 
+  if (excludeCancelled && status === 'CANCELLED') {
+    return {
+      orders: [],
+      totalItems: 0,
+      totalPages: 1,
+      currentPage: pageNum,
+      itemsPerPage: limitNum,
+    };
+  }
+
   const whereClause = {};
   if (status && status !== 'ALL') {
     whereClause.status = status;
+  } else if (excludeCancelled) {
+    whereClause.status = { [Op.ne]: 'CANCELLED' };
   }
   if (order_type && order_type !== 'ALL') {
     whereClause.order_type = order_type;
@@ -522,6 +592,15 @@ async function getOrdersWithPagination({
         as: 'staff',
         attributes: ['user_account_id', 'full_name'],
       },
+      ...(CustomerOrder.associations?.inspectionImages
+        ? [
+          {
+            model: CustomerOrderImage,
+            as: 'inspectionImages',
+            required: false,
+          },
+        ]
+        : []),
     ],
     order: orderOptions,
     limit: limitNum,
@@ -633,6 +712,15 @@ async function findCustomerOrderById(orderId, customerAccountId) {
         as: 'staff',
         attributes: ['user_account_id', 'full_name'],
       },
+      ...(CustomerOrder.associations?.inspectionImages
+        ? [
+          {
+            model: CustomerOrderImage,
+            as: 'inspectionImages',
+            required: false,
+          },
+        ]
+        : []),
     ],
   });
 }
@@ -664,20 +752,19 @@ const VALID_STATUSES = [
   'READY_TO_DELIVER',
   'DELIVERING',
   'COMPLETED',
-  'CANCELLED'
 ];
 
 const ALLOWED_NEXT_STATUSES = {
-  NEW: ['CONFIRMED', 'ASSIGNED', 'CANCELLED'],
-  CONFIRMED: ['IN_PRODUCTION', 'IN_PROGRESS', 'CANCELLED'],
-  ASSIGNED: ['IN_PRODUCTION', 'IN_PROGRESS', 'CANCELLED'],
-  IN_PRODUCTION: ['UNDER_INSPECTION', 'PENDING_APPROVAL', 'CANCELLED'],
-  IN_PROGRESS: ['UNDER_INSPECTION', 'PENDING_APPROVAL', 'CANCELLED'],
-  PROCESSING: ['UNDER_INSPECTION', 'CANCELLED'],
-  UNDER_INSPECTION: ['READY_TO_DELIVER', 'IN_PRODUCTION', 'IN_PROGRESS', 'CANCELLED'],
-  PENDING_APPROVAL: ['READY_TO_DELIVER', 'IN_PRODUCTION', 'IN_PROGRESS', 'CANCELLED'],
-  READY_TO_DELIVER: ['COMPLETED', 'DELIVERING', 'CANCELLED'],
-  DELIVERING: ['COMPLETED', 'READY_TO_DELIVER', 'CANCELLED'],
+  NEW: ['CONFIRMED', 'ASSIGNED'],
+  CONFIRMED: ['IN_PRODUCTION', 'IN_PROGRESS'],
+  ASSIGNED: ['IN_PRODUCTION', 'IN_PROGRESS'],
+  IN_PRODUCTION: ['UNDER_INSPECTION', 'PENDING_APPROVAL'],
+  IN_PROGRESS: ['UNDER_INSPECTION', 'PENDING_APPROVAL'],
+  PROCESSING: ['UNDER_INSPECTION'],
+  UNDER_INSPECTION: ['READY_TO_DELIVER', 'IN_PRODUCTION', 'IN_PROGRESS'],
+  PENDING_APPROVAL: ['READY_TO_DELIVER', 'IN_PRODUCTION', 'IN_PROGRESS'],
+  READY_TO_DELIVER: ['COMPLETED', 'DELIVERING'],
+  DELIVERING: ['COMPLETED', 'READY_TO_DELIVER'],
 };
 
 const NEXT_ORDER_STATUS = {
@@ -691,52 +778,21 @@ const NEXT_ORDER_STATUS = {
 };
 
 /**
- * Hủy đơn hàng (Owner / Sales / Customer)
- * Điều kiện: Đơn chưa COMPLETED và chưa CANCELLED
+ * Đơn hàng được tạo sau khi ký hợp đồng nên không hỗ trợ hủy
  */
-async function cancelOrder(orderId, { cancelledBy } = {}) {
-  const order = await CustomerOrder.findByPk(orderId);
-  if (!order) {
-    throw new Error('Không tìm thấy đơn hàng.');
-  }
-  if (order.status === 'COMPLETED') {
-    throw new Error('Không thể hủy đơn hàng đã hoàn thành.');
-  }
-  if (order.status === 'CANCELLED') {
-    throw new Error('Đơn hàng này đã được hủy trước đó.');
-  }
-
-  await order.update({
-    status: 'CANCELLED',
-    modifieby: cancelledBy || null,
-  });
-
-  // Hoàn lại tồn kho thực tế cho sản phẩm hàng sẵn (READY) nếu đơn bị hủy
-  if (order.contract_id) {
-    const contract = await Contract.findByPk(order.contract_id, {
-      include: [{ model: ContractItem, as: 'items' }],
-    });
-    if (contract?.items) {
-      for (const item of contract.items) {
-        if (item.product_id && item.quantity > 0) {
-          const prod = await Product.findByPk(item.product_id);
-          if (prod) {
-            await prod.increment('stock_quantity', { by: item.quantity });
-          }
-        }
-      }
-    }
-  }
-
-  return findOrderById(orderId);
+async function cancelOrder() {
+  throw new Error('Đơn hàng đã ký hợp đồng không thể hủy.');
 }
 
 /**
  * Cập nhật trạng thái đơn hàng (Owner)
- * Các trạng thái hợp lệ: NEW, CONFIRMED, IN_PRODUCTION, COMPLETED, CANCELLED
+ * Các trạng thái hợp lệ: NEW, CONFIRMED, IN_PRODUCTION, COMPLETED
  */
 async function updateOrderStatus(orderId, newStatus, { updatedBy } = {}) {
   const normalizedStatus = newStatus === 'PROCESSING' ? 'IN_PRODUCTION' : newStatus;
+  if (normalizedStatus === 'CANCELLED') {
+    throw new Error('Đơn hàng đã ký hợp đồng không thể hủy.');
+  }
   if (!VALID_STATUSES.includes(normalizedStatus)) {
     throw new Error(`Trạng thái "${newStatus}" không hợp lệ. Các trạng thái hợp lệ: ${VALID_STATUSES.join(', ')}.`);
   }
@@ -766,6 +822,19 @@ async function updateOrderStatus(orderId, newStatus, { updatedBy } = {}) {
   }
 
   await order.update(updateData);
+
+  if (normalizedStatus === 'COMPLETED') {
+    await syncProductionOrderStatusByOrderId(orderId, 'COMPLETED', {
+      updatedBy,
+      setCompletedDate: true,
+    });
+  } else if (normalizedStatus === 'IN_PRODUCTION') {
+    await syncProductionOrderStatusByOrderId(orderId, 'IN_PROGRESS', {
+      updatedBy,
+      allowedCurrentStatuses: ['ASSIGNED', 'SUBMITTED'],
+    });
+  }
+
   return findOrderById(orderId);
 }
 
@@ -821,7 +890,51 @@ async function assignLeaderToCustomerOrder(orderId, leaderId, { assignedBy, staf
   }
 
   await order.update(updatePayload);
+
+  await syncProductionOrderStatusByOrderId(orderId, 'IN_PROGRESS', {
+    updatedBy: assignedBy,
+    allowedCurrentStatuses: ['ASSIGNED'],
+  });
+
   return findOrderById(orderId);
+}
+
+/**
+ * Đồng bộ trạng thái lệnh gia công (production_order) theo tiến độ đơn hàng liên kết
+ */
+async function syncProductionOrderStatusByOrderId(
+  orderId,
+  newPoStatus,
+  { updatedBy, allowedCurrentStatuses, setCompletedDate = false } = {}
+) {
+  if (!orderId || !newPoStatus || typeof sequelize?.query !== 'function') return;
+  try {
+    const sets = ['status = :newStatus', 'modifiedate = NOW()'];
+    const replacements = { orderId, newStatus: newPoStatus };
+    if (updatedBy) {
+      sets.push('modifieby = :updatedBy');
+      replacements.updatedBy = String(updatedBy);
+    }
+    if (setCompletedDate) {
+      sets.push('completed_date = COALESCE(completed_date, CURDATE())');
+    } else if (newPoStatus === 'IN_PROGRESS' || newPoStatus === 'SUBMITTED') {
+      sets.push('completed_date = NULL');
+    }
+
+    let whereClause = 'order_id = :orderId';
+    if (Array.isArray(allowedCurrentStatuses) && allowedCurrentStatuses.length > 0) {
+      whereClause += ' AND status IN (:allowedCurrentStatuses)';
+      replacements.allowedCurrentStatuses = allowedCurrentStatuses;
+    } else {
+      whereClause += " AND status <> 'CANCELLED'";
+    }
+
+    await sequelize.query(`UPDATE production_order SET ${sets.join(', ')} WHERE ${whereClause}`, {
+      replacements,
+    });
+  } catch (err) {
+    console.warn('[syncProductionOrderStatusByOrderId] Không thể đồng bộ production_order:', err.message);
+  }
 }
 
 /**
@@ -870,6 +983,11 @@ async function leaderAcceptOrder(orderId, leaderId) {
     modifieby: String(leaderId),
   });
 
+  await syncProductionOrderStatusByOrderId(orderId, 'IN_PROGRESS', {
+    updatedBy: leaderId,
+    allowedCurrentStatuses: ['ASSIGNED'],
+  });
+
   return findOrderById(orderId);
 }
 
@@ -907,6 +1025,11 @@ async function leaderUpdateProgress(orderId, leaderId, { note, isCompleted } = {
     modifieby: String(leaderId),
   });
 
+  await syncProductionOrderStatusByOrderId(orderId, 'IN_PROGRESS', {
+    updatedBy: leaderId,
+    allowedCurrentStatuses: ['ASSIGNED'],
+  });
+
   return findOrderById(orderId);
 }
 
@@ -927,38 +1050,93 @@ async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) 
   }
 
   const noteParts = [];
-  if (order.note) noteParts.push(order.note);
+  const cleanedExistingNote = stripInspectionImageTagsFromNote(order.note);
+  if (cleanedExistingNote) noteParts.push(cleanedExistingNote);
   if (note && String(note).trim()) {
     noteParts.push(`[Gửi nghiệm thu]: ${String(note).trim()}`);
   }
-  if (images && images.length > 0) {
-    const imgList = Array.isArray(images) ? images.filter(Boolean) : [images];
-    if (imgList.length > 0) {
-      // 1. Lưu vào bảng CustomerOrderImage
+  const rawImages = Array.isArray(images) ? images : (images ? [images] : []);
+  const normalizedImgEntries = rawImages
+    .map((img) => {
+      if (typeof img === 'string') {
+        return { imageUrl: img.trim(), orderItemId: null };
+      }
+      const rawUrl = img?.imageUrl || img?.image_url || img?.url || '';
+      const rawItemId = img?.orderItemId ?? img?.order_item_id ?? null;
+      const parsedItemId =
+        rawItemId !== null && rawItemId !== undefined && rawItemId !== ''
+          ? Number(rawItemId)
+          : null;
+      return {
+        imageUrl: String(rawUrl).trim(),
+        orderItemId: Number.isInteger(parsedItemId) && parsedItemId > 0 ? parsedItemId : null,
+      };
+    })
+    .filter((entry) => entry.imageUrl);
+
+  if (normalizedImgEntries.length > 0) {
+    if (
+      normalizedImgEntries.some(
+        (entry) => entry.imageUrl.startsWith('data:') || entry.imageUrl.length > 500
+      )
+    ) {
+      const err = new Error('Ảnh nghiệm thu phải là đường dẫn URL hợp lệ (tối đa 500 ký tự).');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    let validOrderItemIds = null;
+    if (
+      normalizedImgEntries.some((entry) => entry.orderItemId !== null) &&
+      typeof CustomerOrderItem === 'function' &&
+      typeof CustomerOrderItem.findAll === 'function'
+    ) {
       try {
-        if (typeof CustomerOrderImage === 'function') {
-          // Xóa ảnh nghiệm thu cũ của lần nộp trước (nếu là nộp lại) để tránh trùng lặp
-          await CustomerOrderImage.destroy({
-            where: {
-              order_id: orderId,
-              image_type: 'INSPECTION',
-            },
-          });
-          const imageRecords = imgList.map((url, idx) => ({
+        const orderItems = await CustomerOrderItem.findAll({
+          where: { order_id: orderId },
+          attributes: ['order_item_id'],
+        });
+        validOrderItemIds = new Set(orderItems.map((oi) => Number(oi.order_item_id)));
+      } catch {
+        validOrderItemIds = null;
+      }
+    }
+
+    let savedToImageTable = false;
+    // 1. Lưu vào bảng CustomerOrderImage (gắn theo từng order_item_id nếu có)
+    try {
+      if (typeof CustomerOrderImage === 'function') {
+        // Xóa ảnh nghiệm thu cũ của lần nộp trước (nếu là nộp lại) để tránh trùng lặp
+        await CustomerOrderImage.destroy({
+          where: {
             order_id: orderId,
-            image_url: String(url).trim(),
+            image_type: 'INSPECTION',
+          },
+        });
+        const imageRecords = normalizedImgEntries.map((entry, idx) => {
+          const safeOrderItemId =
+            entry.orderItemId && (!validOrderItemIds || validOrderItemIds.has(entry.orderItemId))
+              ? entry.orderItemId
+              : null;
+          return {
+            order_id: orderId,
+            order_item_id: safeOrderItemId,
+            image_url: entry.imageUrl,
             image_type: 'INSPECTION',
             sort_order: idx,
             createby: String(leaderId),
-          }));
-          await CustomerOrderImage.bulkCreate(imageRecords);
-        }
-      } catch (imgErr) {
-        console.warn('[CustomerOrderModel.leaderSubmitInspection] Không thể lưu CustomerOrderImage:', imgErr.message);
+          };
+        });
+        await CustomerOrderImage.bulkCreate(imageRecords);
+        savedToImageTable = true;
       }
+    } catch (imgErr) {
+      console.warn('[CustomerOrderModel.leaderSubmitInspection] Không thể lưu CustomerOrderImage:', imgErr.message);
+    }
 
-      // 2. Fallback ghi vắn tắt vào note (chỉ khi note không quá dài)
-      noteParts.push(`[Ảnh nghiệm thu]: ${imgList.join(', ')}`);
+    // 2. Chỉ fallback vào note nếu không lưu được vào bảng CustomerOrderImage
+    if (!savedToImageTable) {
+      noteParts.push(`[Ảnh nghiệm thu]: ${normalizedImgEntries.map((e) => e.imageUrl).join(', ')}`);
     }
   }
 
@@ -971,6 +1149,11 @@ async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) 
     status: 'UNDER_INSPECTION',
     note: updatedNote,
     modifieby: String(leaderId),
+  });
+
+  await syncProductionOrderStatusByOrderId(orderId, 'SUBMITTED', {
+    updatedBy: leaderId,
+    allowedCurrentStatuses: ['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED'],
   });
 
   return findOrderById(orderId);
@@ -995,18 +1178,31 @@ async function ownerInspectOrder(orderId, { passed, rejectReason, inspectedBy } 
       status: 'READY_TO_DELIVER',
       modifieby: inspectedBy || null,
     });
+    await syncProductionOrderStatusByOrderId(orderId, 'COMPLETED', {
+      updatedBy: inspectedBy,
+      setCompletedDate: true,
+    });
   } else {
     if (!rejectReason || !String(rejectReason).trim()) {
       throw new Error('Vui lòng nhập lý do từ chối nghiệm thu để Tổ trưởng xử lý lại.');
     }
-    const updatedNote = order.note
-      ? `${order.note}\n[Nghiệm thu KHÔNG ĐẠT - ${new Date().toLocaleDateString('vi-VN')}]: ${rejectReason}`
-      : `[Nghiệm thu KHÔNG ĐẠT]: ${rejectReason}`;
+    const cleanedBaseNote = stripInspectionImageTagsFromNote(order.note);
+    const rejectLine = `[Nghiệm thu KHÔNG ĐẠT - ${new Date().toLocaleDateString('vi-VN')}]: ${rejectReason}`;
+    let updatedNote = cleanedBaseNote
+      ? `${cleanedBaseNote}\n${rejectLine}`
+      : rejectLine;
+    if (updatedNote.length > 490) {
+      updatedNote = updatedNote.slice(-490);
+    }
 
     await order.update({
       status: 'IN_PRODUCTION',
       note: updatedNote,
       modifieby: inspectedBy || null,
+    });
+    await syncProductionOrderStatusByOrderId(orderId, 'IN_PROGRESS', {
+      updatedBy: inspectedBy,
+      allowedCurrentStatuses: ['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED'],
     });
   }
 
@@ -1037,9 +1233,12 @@ async function confirmDelivery(orderId, { deliveryAddress, deliveryDate, note, u
 }
 
 /**
- * Sales xác nhận giao hàng thành công -> Chuyển sang COMPLETED
+ * Sales xác nhận giao hàng thành công & tất toán phần còn lại -> Chuyển sang COMPLETED
  */
-async function completeDelivery(orderId, { updatedBy } = {}) {
+async function completeDelivery(
+  orderId,
+  { updatedBy, settleRemaining = true, paymentNote } = {}
+) {
   const order = await CustomerOrder.findByPk(orderId);
   if (!order) {
     throw new Error('Không tìm thấy đơn hàng.');
@@ -1048,10 +1247,26 @@ async function completeDelivery(orderId, { updatedBy } = {}) {
     throw new Error('Chỉ có thể hoàn tất khi đơn hàng đã sẵn sàng giao (READY_TO_DELIVER) hoặc đang giao hàng.');
   }
 
+  const settlement = buildOrderSettlementUpdate(order, {
+    settleRemaining,
+    paymentNote,
+  });
+
+  if (!settlement.isValid) {
+    throw new Error(settlement.error);
+  }
+
   await order.update({
     status: 'COMPLETED',
+    paid_amount: settlement.value.nextPaidAmount,
     delivered_date: new Date(),
+    note: settlement.value.nextNote,
     modifieby: updatedBy || null,
+  });
+
+  await syncProductionOrderStatusByOrderId(orderId, 'COMPLETED', {
+    updatedBy,
+    setCompletedDate: true,
   });
 
   return findOrderById(orderId);
@@ -1060,7 +1275,7 @@ async function completeDelivery(orderId, { updatedBy } = {}) {
 /**
  * Lấy danh sách đơn hàng được phân công cho Leader
  */
-async function getOrdersForLeader(leaderId, { search, status, page = 1, limit = 10 } = {}) {
+async function getOrdersForLeader(leaderId, { search, search_by, order_code, customer_name, status, page = 1, limit = 10 } = {}) {
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
   const offset = (pageNum - 1) * limitNum;
@@ -1080,11 +1295,11 @@ async function getOrdersForLeader(leaderId, { search, status, page = 1, limit = 
   // 2. Điều kiện: hoặc customer_order.assigned_to = leaderId hoặc order_id được gán trong production_order
   const assignedCondition = leaderOrderIds.length > 0
     ? {
-        [Op.or]: [
-          { assigned_to: leaderId },
-          { order_id: { [Op.in]: leaderOrderIds } },
-        ],
-      }
+      [Op.or]: [
+        { assigned_to: leaderId },
+        { order_id: { [Op.in]: leaderOrderIds } },
+      ],
+    }
     : { assigned_to: leaderId };
 
   const whereClause = {
@@ -1094,17 +1309,35 @@ async function getOrdersForLeader(leaderId, { search, status, page = 1, limit = 
   if (status && status !== 'ALL') {
     whereClause.status = status;
   }
-  if (search && search.trim()) {
-    const trimmed = search.trim();
-    whereClause[Op.and] = [
-      {
+
+  const andConditions = [];
+  if (order_code && String(order_code).trim()) {
+    andConditions.push({ order_code: { [Op.like]: `%${String(order_code).trim()}%` } });
+  }
+  if (customer_name && String(customer_name).trim()) {
+    andConditions.push({ contact_name: { [Op.like]: `%${String(customer_name).trim()}%` } });
+  }
+  if (search && String(search).trim()) {
+    const trimmed = String(search).trim();
+    const by = typeof search_by === 'string' ? search_by.trim().toUpperCase() : 'ALL';
+    if (by === 'PHONE') {
+      andConditions.push({ contact_phone: { [Op.like]: `%${trimmed}%` } });
+    } else if (by === 'ORDER_CODE') {
+      andConditions.push({ order_code: { [Op.like]: `%${trimmed}%` } });
+    } else if (by === 'CUSTOMER_NAME') {
+      andConditions.push({ contact_name: { [Op.like]: `%${trimmed}%` } });
+    } else {
+      andConditions.push({
         [Op.or]: [
           { order_code: { [Op.like]: `%${trimmed}%` } },
           { contact_name: { [Op.like]: `%${trimmed}%` } },
           { contact_phone: { [Op.like]: `%${trimmed}%` } },
         ],
-      },
-    ];
+      });
+    }
+  }
+  if (andConditions.length > 0) {
+    whereClause[Op.and] = andConditions;
   }
 
   const { rows, count } = await CustomerOrder.findAndCountAll({
@@ -1119,7 +1352,7 @@ async function getOrdersForLeader(leaderId, { search, status, page = 1, limit = 
         model: CustomerOrderItem,
         as: 'items',
         include: [
-          { model: Product, as: 'product', attributes: ['product_id', 'product_code', 'product_name'], required: false },
+          buildOrderItemProductInclude({ extraAttributes: ['image_url'], required: false }),
           { model: ProductCategory, as: 'category', attributes: ['category_id', 'category_name'], required: false },
           { model: ProductRoom, as: 'room', attributes: ['room_id', 'room_name'], required: false },
           { model: ProductMaterial, as: 'material', attributes: ['material_id', 'material_name'], required: false },
@@ -1159,8 +1392,8 @@ module.exports = {
   VALID_STATUSES,
   NEXT_ORDER_STATUS,
   assignLeaderToCustomerOrder,
+  verifyLeaderOrderPermission,
   leaderAcceptOrder,
-  leaderUpdateProgress,
   leaderSubmitInspection,
   ownerInspectOrder,
   confirmDelivery,

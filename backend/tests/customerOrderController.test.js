@@ -1,3 +1,10 @@
+// =========================================================
+// customerOrderController.test.js
+// Unit Tests cho Customer Order Controller
+// Controller: src/controllers/customerOrderController.js
+// Các hàm được test: getMyOrders | getMyOrderById | getMyOrderRequestById
+// =========================================================
+
 jest.mock('../src/models/CustomerOrderModel', () => ({
   getCustomerOrdersWithPagination: jest.fn(),
   findCustomerOrderById: jest.fn(),
@@ -21,6 +28,7 @@ const {
   getMyOrderRequestById,
 } = require('../src/controllers/customerOrderController');
 
+// ── Helpers ──────────────────────────────────────────────
 function createResponse() {
   const res = {
     status: jest.fn(),
@@ -48,6 +56,7 @@ function expectApiError(next, statusCode, detail) {
   expect(next.mock.calls[0][0]).toMatchObject({ statusCode, detail });
 }
 
+// ── Test Suites ───────────────────────────────────────────
 describe('customerOrderController', () => {
   let next;
 
@@ -56,14 +65,23 @@ describe('customerOrderController', () => {
     next = jest.fn();
   });
 
+  // ══════════════════════════════════════════════════════
+  // 1. getMyOrders
+  // ══════════════════════════════════════════════════════
   describe('getMyOrders', () => {
-    test('returns orders in the standardized response format with pagination metadata', async () => {
+    test('UTCID01 - Returns mixed ORDER and REQUEST list with pagination metadata', async () => {
       const order = { order_id: 21 };
       const request = {
         request_id: 34,
         request_code: 'REQ-34',
-        title: 'Custom table',
-        items: [{ request_item_id: 1, item_name: 'Table', quantity: 2 }],
+        order_type: 'READY',
+        title: 'Cart request',
+        items: [{
+          request_item_id: 1,
+          item_name: 'Table',
+          quantity: 2,
+          unit_price: 1500,
+        }],
       };
       getCustomerOrdersWithPagination.mockResolvedValue({
         orders: [
@@ -95,7 +113,8 @@ describe('customerOrderController', () => {
           {
             requestId: 34,
             requestCode: 'REQ-34',
-            title: 'Custom table',
+            orderType: 'READY',
+            title: 'Cart request',
             description: undefined,
             contactName: undefined,
             contactPhone: undefined,
@@ -105,13 +124,14 @@ describe('customerOrderController', () => {
             budgetMin: undefined,
             budgetMax: undefined,
             quotedPrice: undefined,
+            totalAmount: 3000,
             rejectReason: undefined,
             createdAt: undefined,
             items: [{
               requestItemId: 1,
               itemName: 'Table',
               quantity: 2,
-              unitPrice: undefined,
+              unitPrice: 1500,
               description: undefined,
               lengthCm: undefined,
               widthCm: undefined,
@@ -127,14 +147,50 @@ describe('customerOrderController', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
-    test('rejects requests without a valid customer account', async () => {
+    test('UTCID02 - Rejects when user is undefined (unauthenticated)', async () => {
       await getMyOrders(createRequest({ user: undefined }), createResponse(), next);
 
       expectApiError(next, 401, 'Tài khoản khách hàng không hợp lệ.');
       expect(getCustomerOrdersWithPagination).not.toHaveBeenCalled();
     });
 
-    test('passes model errors to error middleware without exposing internal details', async () => {
+    test('UTCID03 - Rejects when user.sub is a non-numeric string', async () => {
+      await getMyOrders(createRequest({ user: { sub: 'abc' } }), createResponse(), next);
+
+      expectApiError(next, 401, 'Tài khoản khách hàng không hợp lệ.');
+      expect(getCustomerOrdersWithPagination).not.toHaveBeenCalled();
+    });
+
+    test('UTCID04 - Rejects when user.sub is zero or negative', async () => {
+      await getMyOrders(createRequest({ user: { sub: '0' } }), createResponse(), next);
+
+      expectApiError(next, 401, 'Tài khoản khách hàng không hợp lệ.');
+      expect(getCustomerOrdersWithPagination).not.toHaveBeenCalled();
+    });
+
+    test('UTCID05 - Returns empty list gracefully when no orders exist', async () => {
+      getCustomerOrdersWithPagination.mockResolvedValue({
+        orders: [],
+        totalItems: 0,
+        totalPages: 0,
+        currentPage: 1,
+        itemsPerPage: 10,
+      });
+      const res = createResponse();
+
+      await getMyOrders(createRequest(), res, next);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+        status: 200,
+        message: 'Lấy danh sách đơn hàng của bạn thành công',
+        data: [],
+        meta: { page: 1, limit: 10, total: 0, totalPages: 0 },
+      }));
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('UTCID06 - Passes model errors to error middleware without exposing internal details', async () => {
       const error = new Error('database unavailable');
       getCustomerOrdersWithPagination.mockRejectedValue(error);
 
@@ -145,8 +201,11 @@ describe('customerOrderController', () => {
     });
   });
 
+  // ══════════════════════════════════════════════════════
+  // 2. getMyOrderRequestById
+  // ══════════════════════════════════════════════════════
   describe('getMyOrderRequestById', () => {
-    test('rejects invalid IDs without querying the model', async () => {
+    test('UTCID01 - Rejects when request ID is zero (non-positive)', async () => {
       await getMyOrderRequestById(
         createRequest({ params: { id: '0' } }),
         createResponse(),
@@ -157,7 +216,29 @@ describe('customerOrderController', () => {
       expect(findCustomerOrderRequestById).not.toHaveBeenCalled();
     });
 
-    test('returns the request in the standardized response format', async () => {
+    test('UTCID02 - Rejects when request ID is non-numeric', async () => {
+      await getMyOrderRequestById(
+        createRequest({ params: { id: 'abc' } }),
+        createResponse(),
+        next,
+      );
+
+      expectApiError(next, 400, 'Mã yêu cầu không hợp lệ.');
+      expect(findCustomerOrderRequestById).not.toHaveBeenCalled();
+    });
+
+    test('UTCID03 - Rejects when customer account is invalid (user undefined)', async () => {
+      await getMyOrderRequestById(
+        createRequest({ user: undefined, params: { id: '34' } }),
+        createResponse(),
+        next,
+      );
+
+      expectApiError(next, 401, 'Tài khoản khách hàng không hợp lệ.');
+      expect(findCustomerOrderRequestById).not.toHaveBeenCalled();
+    });
+
+    test('UTCID04 - Returns the request in the standardized response format', async () => {
       const request = { request_id: 34, request_code: 'REQ-34', title: 'Custom table' };
       findCustomerOrderRequestById.mockResolvedValue(request);
       const req = createRequest({
@@ -181,7 +262,7 @@ describe('customerOrderController', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
-    test('forwards missing requests to error middleware', async () => {
+    test('UTCID05 - Forwards missing request to 404 error middleware', async () => {
       findCustomerOrderRequestById.mockResolvedValue(null);
 
       await getMyOrderRequestById(
@@ -192,10 +273,27 @@ describe('customerOrderController', () => {
 
       expectApiError(next, 404, 'Không tìm thấy yêu cầu.');
     });
+
+    test('UTCID06 - Passes DB errors to 500 error middleware', async () => {
+      const error = new Error('DB error');
+      findCustomerOrderRequestById.mockRejectedValue(error);
+
+      await getMyOrderRequestById(
+        createRequest({ params: { id: '34' } }),
+        createResponse(),
+        next,
+      );
+
+      expectApiError(next, 500, 'Lỗi máy chủ khi lấy chi tiết yêu cầu.');
+      expect(next.mock.calls[0][0].cause).toBe(error);
+    });
   });
 
+  // ══════════════════════════════════════════════════════
+  // 3. getMyOrderById
+  // ══════════════════════════════════════════════════════
   describe('getMyOrderById', () => {
-    test('rejects invalid IDs without querying the model', async () => {
+    test('UTCID01 - Rejects when order ID is non-numeric', async () => {
       await getMyOrderById(
         createRequest({ params: { id: 'invalid' } }),
         createResponse(),
@@ -206,7 +304,29 @@ describe('customerOrderController', () => {
       expect(findCustomerOrderById).not.toHaveBeenCalled();
     });
 
-    test('returns the order in the standardized response format', async () => {
+    test('UTCID02 - Rejects when order ID is zero', async () => {
+      await getMyOrderById(
+        createRequest({ params: { id: '0' } }),
+        createResponse(),
+        next,
+      );
+
+      expectApiError(next, 400, 'Mã đơn hàng không hợp lệ.');
+      expect(findCustomerOrderById).not.toHaveBeenCalled();
+    });
+
+    test('UTCID03 - Rejects when customer account is invalid (non-numeric sub)', async () => {
+      await getMyOrderById(
+        createRequest({ user: { sub: 'xyz' }, params: { id: '21' } }),
+        createResponse(),
+        next,
+      );
+
+      expectApiError(next, 401, 'Tài khoản khách hàng không hợp lệ.');
+      expect(findCustomerOrderById).not.toHaveBeenCalled();
+    });
+
+    test('UTCID04 - Returns the order in the standardized response format', async () => {
       const order = { order_id: 21 };
       findCustomerOrderById.mockResolvedValue(order);
       toOrderDTO.mockReturnValue({ orderId: 21 });
@@ -232,7 +352,7 @@ describe('customerOrderController', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
-    test('forwards missing orders to error middleware', async () => {
+    test('UTCID05 - Forwards missing order to 404 error middleware', async () => {
       findCustomerOrderById.mockResolvedValue(null);
 
       await getMyOrderById(
@@ -242,6 +362,20 @@ describe('customerOrderController', () => {
       );
 
       expectApiError(next, 404, 'Không tìm thấy đơn hàng.');
+    });
+
+    test('UTCID06 - Passes DB errors to 500 error middleware', async () => {
+      const error = new Error('connection refused');
+      findCustomerOrderById.mockRejectedValue(error);
+
+      await getMyOrderById(
+        createRequest({ params: { id: '21' } }),
+        createResponse(),
+        next,
+      );
+
+      expectApiError(next, 500, 'Lỗi máy chủ khi lấy chi tiết đơn hàng.');
+      expect(next.mock.calls[0][0].cause).toBe(error);
     });
   });
 });

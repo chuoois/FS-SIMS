@@ -175,7 +175,7 @@ export const CreateOrderPage = () => {
     searchTimeoutRef.current = setTimeout(async () => {
       try {
         const res = await getSaleCustomers({ search: value.trim(), mode: 'dropdown' });
-        setCustomerSuggestions(res.data || []);
+        setCustomerSuggestions(res?.customers ?? res?.data ?? []);
       } catch (err) {
         console.error('Lỗi tìm kiếm khách hàng:', err);
       } finally {
@@ -565,16 +565,16 @@ export const CreateOrderPage = () => {
     try {
       setIsCreatingOrder(true);
       const res = await createOrderFromContract(currentContract.contractId);
-      if (res.data) {
-        setOrderCreatedResult(res.data);
-        toast.success(`Đã tạo đơn hàng ${res.data.orderCode}`);
+      const createdOrder = res?.data ?? res?.order;
+      if (createdOrder) {
+        const orderCode = createdOrder.orderCode || createdOrder.customerOrderCode || '';
+        toast.success(orderCode ? `Đã tạo đơn hàng ${orderCode}` : 'Đã tạo đơn hàng thành công');
 
-        // Làm trống giỏ hàng
+        // Đóng popup biên bản hợp đồng và làm trống giỏ hàng sau khi tạo đơn thành công
+        handleCloseContractModal();
         setCartItems([]);
         sessionStorage.removeItem('pos_cart_items');
         setSelectedCustomer(null);
-        setContractProofFile(null);
-        setContractProofPreview('');
         setCustomerInfo({
           customerAccountId: null,
           customerName: '',
@@ -599,6 +599,8 @@ export const CreateOrderPage = () => {
 
   const handleCloseContractModal = () => {
     setContractModalOpen(false);
+    setProofPreviewModalOpen(false);
+    setIsPrintModalOpen(false);
     setCurrentContract(null);
     setOrderCreatedResult(null);
     setContractProofFile(null);

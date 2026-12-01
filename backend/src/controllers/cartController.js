@@ -37,8 +37,11 @@ async function buildCartResponse(cart) {
   const items = await getCartItems(cart.cart_id);
   const data = items
     .filter(({ product }) => product)
-    .map(({ cartItem, product }) => {
-      const productData = toProductDTO(product, { showAvailableStock: true });
+    .map(({ cartItem, product, availableQuantity }) => {
+      const productData = {
+        ...toProductDTO(product, { showAvailableStock: true }),
+        stockQuantity: availableQuantity,
+      };
       return {
         cartItemId: cartItem.cart_item_id,
         quantity: Number(cartItem.quantity),

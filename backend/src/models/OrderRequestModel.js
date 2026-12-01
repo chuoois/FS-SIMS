@@ -66,10 +66,12 @@ async function createReadyOrderRequestFromCart({
   deliveryAddress,
   description,
   createBy,
+  productIds,
 }) {
   const transaction = await sequelize.transaction();
 
   try {
+    const selectedProductIds = [...new Set(productIds)];
     const cart = await Cart.findOne({
       where: { customer_account_id: customerAccountId },
       transaction,
@@ -80,17 +82,19 @@ async function createReadyOrderRequestFromCart({
     }
 
     const cartItems = await CartItem.findAll({
-      where: { cart_id: cart.cart_id },
+      where: { cart_id: cart.cart_id, product_id: selectedProductIds },
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
-    if (!cartItems.length) {
-      throw createRequestError('Giỏ hàng đang trống.', 409);
+    const cartItemsByProductId = new Map(
+      cartItems.map((item) => [String(item.product_id), item])
+    );
+    if (selectedProductIds.some((productId) => !cartItemsByProductId.has(String(productId)))) {
+      throw createRequestError('Một hoặc nhiều sản phẩm đã chọn không còn trong giỏ hàng.', 409);
     }
 
-    const productIds = cartItems.map((item) => item.product_id);
     const products = await Product.findAll({
-      where: { product_id: productIds },
+      where: { product_id: selectedProductIds },
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
@@ -99,7 +103,8 @@ async function createReadyOrderRequestFromCart({
     );
     const requestedQuantityByProduct = new Map();
 
-    const requestItems = cartItems.map((cartItem) => {
+    const requestItems = selectedProductIds.map((selectedProductId) => {
+      const cartItem = cartItemsByProductId.get(String(selectedProductId));
       const product = productsById.get(String(cartItem.product_id));
       const quantity = Number(cartItem.quantity);
       if (!product || product.status !== 'ACTIVE') {
@@ -172,8 +177,10 @@ async function createReadyOrderRequestFromCart({
       )
     );
 
-    // Xóa giỏ hàng trong cùng transaction: request tạo thành công thì giỏ rỗng.
-    await CartItem.destroy({ where: { cart_id: cart.cart_id }, transaction });
+    await CartItem.destroy({
+      where: { cart_id: cart.cart_id, product_id: selectedProductIds },
+      transaction,
+    });
 
     await transaction.commit();
     return {
@@ -181,6 +188,10 @@ async function createReadyOrderRequestFromCart({
       requestCode: orderRequest.request_code,
       status: orderRequest.status,
       title: orderRequest.title,
+      totalAmount: requestItems.reduce(
+        (total, item) => total + item.quantity * item.unit_price,
+        0
+      ),
     };
   } catch (error) {
     await transaction.rollback();

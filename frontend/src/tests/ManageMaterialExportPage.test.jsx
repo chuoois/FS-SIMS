@@ -28,9 +28,6 @@ describe('ManageMaterialExportPage Component', () => {
       issue_id: 1,
       issue_code: 'EXP-202611-001',
       issue_date: '2026-11-24T00:00:00Z',
-      production_id: 10,
-      production_code: 'PO-202611-001',
-      production_type: 'CUSTOM',
       issuer_name: 'Nguyễn Văn Kho',
       items_count: 2,
       total_quantity: 45,
@@ -41,9 +38,6 @@ describe('ManageMaterialExportPage Component', () => {
       issue_id: 2,
       issue_code: 'EXP-202611-002',
       issue_date: '2026-11-24T00:00:00Z',
-      production_id: 11,
-      production_code: 'PO-202611-002',
-      production_type: 'STOCK',
       issuer_name: 'Trần Văn Kho',
       items_count: 1,
       total_quantity: 20,
@@ -62,14 +56,6 @@ describe('ManageMaterialExportPage Component', () => {
     },
   ];
 
-  const mockProductionOrders = [
-    {
-      production_id: 10,
-      production_code: 'PO-202611-001',
-      production_type: 'CUSTOM',
-    },
-  ];
-
   beforeEach(() => {
     vi.clearAllMocks();
     materialExportService.getMaterialExportSummary.mockResolvedValue({
@@ -84,9 +70,6 @@ describe('ManageMaterialExportPage Component', () => {
         itemsPerPage: 10,
       },
     });
-    materialExportService.getProductionOrdersForExport.mockResolvedValue({
-      data: mockProductionOrders,
-    });
     materialExportService.getNextMaterialExportCode.mockResolvedValue({
       nextCode: 'EXP-202611-003',
     });
@@ -100,7 +83,7 @@ describe('ManageMaterialExportPage Component', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: /Quản Lý Phiếu Xuất Kho/i })).toBeInTheDocument();
     expect(
-      screen.getByText(/Xuất nguyên vật liệu gỗ từ kho xưởng phục vụ cho các lệnh gia công sản xuất đồ nội thất Góc Nhà/i)
+      screen.getByText(/Xuất nguyên vật liệu gỗ từ kho xưởng phục vụ sản xuất đồ nội thất Góc Nhà/i)
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Lập phiếu xuất mới/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Làm mới/i })).toBeInTheDocument();

@@ -1,6 +1,11 @@
 const { DataTypes, Op } = require('sequelize');
 const { sequelize } = require('../config/sequelize');
 const { UserAccount } = require('./userAccount.model');
+const {
+  normalizeProductionStatusFilter,
+  resolveEffectiveProductionStatus,
+  validatePlannedEndBeforeExpectedDate,
+} = require('../utils/productionOrderValidator');
 
 // Lazy-load CustomerOrder để tránh circular dependency
 let _CustomerOrder = null;
@@ -196,7 +201,7 @@ async function findProductionOrderById(productionId) {
       include.push({
         model: CustomerOrder,
         as: 'customerOrder',
-        attributes: ['order_id', 'order_code', 'order_type', 'status', 'contact_name'],
+        attributes: ['order_id', 'order_code', 'order_type', 'status', 'contact_name', 'expected_date'],
         include: orderInclude,
         required: false,
       });
@@ -287,26 +292,158 @@ async function getProductionOrdersForExport(statusFilter = null) {
 }
 
 /**
- * Lấy danh sách lệnh gia công có phân trang, tìm kiếm, lọc trạng thái
+ * Lấy danh sách lệnh gia công có phân trang, tìm kiếm, lọc trạng thái và loại gia công
  */
-async function getAllProductionOrders({ page = 1, limit = 10, status, search } = {}) {
-  const where = {};
+async function getAllProductionOrders({
+  page = 1,
+  limit = 10,
+  status,
+  production_type,
+  order_type,
+  search,
+} = {}) {
+  setupAssociations();
 
-  if (status && status !== 'ALL') {
-    if (status === 'DRAFT' || status === 'ASSIGNED') {
-      where.status = { [Op.in]: ['DRAFT', 'ASSIGNED'] };
-    } else {
-      where.status = status;
-    }
+  const CustomerOrder = getCustomerOrder();
+  const normalizedStatus = normalizeProductionStatusFilter(status);
+  const typeFilter = String(production_type || order_type || '').trim().toUpperCase();
+  const baseConditions = [];
+
+  if (typeFilter && typeFilter !== 'ALL') {
+    baseConditions.push({ production_type: typeFilter });
   }
 
   if (search && search.trim()) {
-    where.production_code = { [Op.like]: `%${search.trim()}%` };
+    const trimmed = search.trim();
+    const pattern = `%${trimmed}%`;
+    const searchOrConditions = [{ production_code: { [Op.like]: pattern } }];
+
+    if (isModel(CustomerOrder) && typeof CustomerOrder.findAll === 'function') {
+      try {
+        const matchedOrders = await CustomerOrder.findAll({
+          attributes: ['order_id'],
+          where: {
+            [Op.or]: [
+              { order_code: { [Op.like]: pattern } },
+              { contact_name: { [Op.like]: pattern } },
+              { contact_phone: { [Op.like]: pattern } },
+            ],
+          },
+          raw: true,
+        });
+        const matchedOrderIds = (matchedOrders || []).map((o) => o.order_id).filter(Boolean);
+        if (matchedOrderIds.length > 0) {
+          searchOrConditions.push({ order_id: { [Op.in]: matchedOrderIds } });
+        }
+      } catch (_err) {}
+    }
+
+    if (isModel(UserAccount) && typeof UserAccount.findAll === 'function') {
+      try {
+        const matchedLeaders = await UserAccount.findAll({
+          attributes: ['user_account_id'],
+          where: { full_name: { [Op.like]: pattern } },
+          raw: true,
+        });
+        const matchedLeaderIds = (matchedLeaders || [])
+          .map((u) => u.user_account_id)
+          .filter(Boolean);
+        if (matchedLeaderIds.length > 0) {
+          searchOrConditions.push({ assigned_to: { [Op.in]: matchedLeaderIds } });
+        }
+      } catch (_err) {}
+    }
+
+    baseConditions.push({ [Op.or]: searchOrConditions });
+  }
+
+  const baseWhere = baseConditions.length > 0 ? { [Op.and]: baseConditions } : {};
+  let where = baseWhere;
+  let counts = null;
+
+  if (typeof ProductionOrder.findAll === 'function') {
+    const baseRows = await ProductionOrder.findAll({
+      attributes: ['production_id', 'status', 'order_id', 'assigned_to'],
+      where: baseWhere,
+      raw: true,
+    });
+
+    if (Array.isArray(baseRows)) {
+      const linkedOrderIds = [
+        ...new Set(baseRows.map((row) => row.order_id).filter(Boolean)),
+      ];
+      const orderStatusMap = new Map();
+
+      if (
+        linkedOrderIds.length > 0 &&
+        isModel(CustomerOrder) &&
+        typeof CustomerOrder.findAll === 'function'
+      ) {
+        try {
+          const linkedOrders = await CustomerOrder.findAll({
+            attributes: ['order_id', 'status'],
+            where: { order_id: { [Op.in]: linkedOrderIds } },
+            raw: true,
+          });
+          (linkedOrders || []).forEach((ord) => {
+            orderStatusMap.set(Number(ord.order_id), ord.status);
+          });
+        } catch (_err) {}
+      }
+
+      counts = {
+        ALL: baseRows.length,
+        ASSIGNED: 0,
+        IN_PROGRESS: 0,
+        SUBMITTED: 0,
+        COMPLETED: 0,
+        CANCELLED: 0,
+      };
+
+      const matchedIds = [];
+      baseRows.forEach((row) => {
+        const linkedOrderStatus = row.order_id
+          ? orderStatusMap.get(Number(row.order_id)) || null
+          : null;
+        const effective = resolveEffectiveProductionStatus(
+          row.status,
+          linkedOrderStatus,
+          row.assigned_to
+        );
+        const bucket = effective === 'DRAFT' ? 'ASSIGNED' : effective;
+        if (Object.prototype.hasOwnProperty.call(counts, bucket)) {
+          counts[bucket] += 1;
+        }
+        if (normalizedStatus === 'ALL' || bucket === normalizedStatus) {
+          matchedIds.push(row.production_id);
+        }
+      });
+
+      if (normalizedStatus !== 'ALL') {
+        if (matchedIds.length === 0) {
+          return {
+            totalItems: 0,
+            totalPages: 1,
+            currentPage: Number(page),
+            itemsPerPage: Number(limit),
+            productionOrders: [],
+            counts,
+          };
+        }
+        where = { production_id: { [Op.in]: matchedIds } };
+      }
+    }
+  } else if (normalizedStatus && normalizedStatus !== 'ALL') {
+    const fallbackWhere = [...baseConditions];
+    if (normalizedStatus === 'ASSIGNED') {
+      fallbackWhere.push({ status: { [Op.in]: ['DRAFT', 'ASSIGNED'] } });
+    } else {
+      fallbackWhere.push({ status: normalizedStatus });
+    }
+    where = { [Op.and]: fallbackWhere };
   }
 
   const offset = (Number(page) - 1) * Number(limit);
-
-  setupAssociations();
 
   const include = [];
 
@@ -321,7 +458,6 @@ async function getAllProductionOrders({ page = 1, limit = 10, status, search } =
 
   // Include customer order (lazy-loaded to avoid circular deps)
   try {
-    const CustomerOrder = getCustomerOrder();
     const CustomerOrderItem = getCustomerOrderItem();
     if (isModel(CustomerOrder)) {
       const orderInclude = [];
@@ -336,7 +472,7 @@ async function getAllProductionOrders({ page = 1, limit = 10, status, search } =
       include.push({
         model: CustomerOrder,
         as: 'customerOrder',
-        attributes: ['order_id', 'order_code', 'order_type', 'status', 'contact_name'],
+        attributes: ['order_id', 'order_code', 'order_type', 'status', 'contact_name', 'expected_date'],
         include: orderInclude,
         required: false,
       });
@@ -398,6 +534,7 @@ async function getAllProductionOrders({ page = 1, limit = 10, status, search } =
     currentPage: Number(page),
     itemsPerPage: Number(limit),
     productionOrders: rows,
+    ...(counts ? { counts } : {}),
   };
 }
 
@@ -431,10 +568,29 @@ async function generateNextProductionOrderCode() {
 }
 
 /**
- * Tạo mới lệnh gia công từ đơn hàng khách hàng đã CONFIRMED và là loại CUSTOM
+ * Tìm ID của người thợ xưởng duy nhất (LEADERSTAFF) đang ACTIVE
+ */
+async function resolveSoleWorkshopWorkerId() {
+  const { getStaffLeaders } = require('./userAccount.model');
+  if (typeof getStaffLeaders !== 'function') return null;
+  const leaders = await getStaffLeaders();
+  const soleWorker = Array.isArray(leaders) && leaders.length > 0 ? leaders[0] : null;
+  return soleWorker ? (soleWorker.user_account_id || soleWorker.userAccountId || null) : null;
+}
+
+/**
+ * Tạo mới lệnh gia công từ đơn hàng khách hàng đã CONFIRMED/IN_PRODUCTION
+ * Mặc định giao công việc cho người thợ duy nhất (LEADERSTAFF) đang hoạt động
  */
 async function createProductionOrder({ orderId, plannedStart, plannedEnd, assignedTo, assigned_to, createBy }) {
-  const targetAssignedTo = assignedTo || assigned_to || null;
+  let targetAssignedTo = assignedTo || assigned_to || null;
+  if (!targetAssignedTo) {
+    targetAssignedTo = await resolveSoleWorkshopWorkerId();
+  }
+  if (!targetAssignedTo) {
+    throw new Error('Chưa có tài khoản thợ xưởng đang hoạt động để mặc định giao việc.');
+  }
+
   return sequelize.transaction(async (t) => {
     const CustomerOrder = getCustomerOrder();
 
@@ -445,6 +601,11 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
     }
     if (order.status !== 'IN_PRODUCTION' && order.status !== 'CONFIRMED') {
       throw new Error(`Đơn hàng phải ở trạng thái Đã xác nhận (CONFIRMED) hoặc Đang xử lý (IN_PRODUCTION) để tạo lệnh gia công (trạng thái hiện tại: ${order.status}).`);
+    }
+
+    const commitmentCheck = validatePlannedEndBeforeExpectedDate(plannedEnd, order.expected_date);
+    if (!commitmentCheck.isValid) {
+      throw new Error(commitmentCheck.error);
     }
 
     // Kiểm tra đã có lệnh gia công đang hoạt động chưa
@@ -466,10 +627,10 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
         production_code: code,
         production_type: order.order_type || 'CUSTOM',
         order_id: orderId,
-        status: 'ASSIGNED',
+        status: 'IN_PROGRESS',
         planned_start: plannedStart || null,
         planned_end: plannedEnd || null,
-        assigned_to: targetAssignedTo || null,
+        assigned_to: targetAssignedTo,
         createby: createBy || 'system',
       },
       { transaction: t }
@@ -500,13 +661,13 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
       console.warn('Không thể sao chép item sang production_order_item:', errItem.message);
     }
 
-    // Cập nhật trạng thái đơn hàng sang IN_PRODUCTION và đồng bộ người phụ trách nếu chưa có
-    const orderUpdatePayload = { modifieby: createBy || 'system' };
+    // Cập nhật trạng thái đơn hàng sang IN_PRODUCTION và đồng bộ thợ phụ trách duy nhất
+    const orderUpdatePayload = {
+      modifieby: createBy || 'system',
+      assigned_to: targetAssignedTo,
+    };
     if (order.status !== 'IN_PRODUCTION') {
       orderUpdatePayload.status = 'IN_PRODUCTION';
-    }
-    if (targetAssignedTo && !order.assigned_to) {
-      orderUpdatePayload.assigned_to = targetAssignedTo;
     }
     await CustomerOrder.update(orderUpdatePayload, { where: { order_id: orderId }, transaction: t });
 
@@ -515,36 +676,54 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
 }
 
 /**
- * Gán trưởng nhóm sản xuất cho lệnh gia công
+ * Cập nhật trạng thái thực hiện lệnh gia công (IN_PROGRESS / SUBMITTED) và đồng bộ đơn hàng liên kết
  */
-async function assignLeaderToOrder(productionId, assignedTo, modifieBy) {
-  const po = await ProductionOrder.findByPk(productionId);
-  if (!po) {
-    throw new Error('Không tìm thấy lệnh gia công.');
-  }
-  if (po.status === 'CANCELLED') {
-    throw new Error('Không thể gán trưởng nhóm cho lệnh gia công đã hủy.');
-  }
-  if (po.status === 'COMPLETED') {
-    throw new Error('Không thể gán trưởng nhóm cho lệnh gia công đã hoàn thành.');
-  }
-
-  await po.update({ assigned_to: assignedTo, modifieby: modifieBy || 'system' });
-
-  // Tự động đồng bộ phân công sang bảng customer_order nếu có liên kết đơn hàng
-  if (po.order_id) {
-    try {
-      const CustomerOrder = getCustomerOrder();
-      if (isModel(CustomerOrder)) {
-        await CustomerOrder.update(
-          { assigned_to: assignedTo, modifieby: modifieBy || 'system' },
-          { where: { order_id: po.order_id } }
-        );
-      }
-    } catch (ordErr) {
-      console.warn('[assignLeaderToOrder] Không thể đồng bộ sang customer_order:', ordErr.message);
+async function updateProductionOrderStatus(productionId, nextStatus, modifieBy) {
+  await sequelize.transaction(async (t) => {
+    const po = await ProductionOrder.findByPk(productionId, { transaction: t });
+    if (!po) {
+      throw new Error('Không tìm thấy lệnh gia công.');
     }
-  }
+    if (po.status === 'CANCELLED') {
+      throw new Error('Không thể cập nhật trạng thái lệnh gia công đã hủy.');
+    }
+    if (po.status === 'COMPLETED') {
+      throw new Error('Lệnh gia công đã hoàn thành, không thể thay đổi trạng thái.');
+    }
+
+    const CustomerOrder = getCustomerOrder();
+    if (po.order_id && CustomerOrder && typeof CustomerOrder.findByPk === 'function') {
+      const linkedOrder = await CustomerOrder.findByPk(po.order_id, { transaction: t });
+      if (linkedOrder?.status === 'CANCELLED') {
+        throw new Error('Đơn hàng liên kết đã bị hủy.');
+      }
+      if (['READY_TO_DELIVER', 'DELIVERING', 'COMPLETED'].includes(linkedOrder?.status)) {
+        throw new Error('Đơn hàng liên kết đã hoàn tất gia công.');
+      }
+    }
+
+    const resolvedAssignedTo = po.assigned_to || (await resolveSoleWorkshopWorkerId());
+    await po.update(
+      {
+        status: nextStatus,
+        ...(resolvedAssignedTo ? { assigned_to: resolvedAssignedTo } : {}),
+        modifieby: modifieBy || 'system',
+      },
+      { transaction: t }
+    );
+
+    if (po.order_id && CustomerOrder && typeof CustomerOrder.update === 'function') {
+      const linkedOrderStatus = nextStatus === 'SUBMITTED' ? 'UNDER_INSPECTION' : 'IN_PRODUCTION';
+      await CustomerOrder.update(
+        {
+          status: linkedOrderStatus,
+          ...(resolvedAssignedTo ? { assigned_to: resolvedAssignedTo } : {}),
+          modifieby: modifieBy || 'system',
+        },
+        { where: { order_id: po.order_id }, transaction: t }
+      );
+    }
+  });
 
   return findProductionOrderById(productionId);
 }
@@ -609,7 +788,15 @@ async function getEligibleCustomerOrders() {
 
   return CustomerOrder.findAll({
     where,
-    attributes: ['order_id', 'order_code', 'order_type', 'status', 'contact_name', 'total_amount'],
+    attributes: [
+      'order_id',
+      'order_code',
+      'order_type',
+      'status',
+      'contact_name',
+      'total_amount',
+      'expected_date',
+    ],
     order: [['order_id', 'DESC']],
   });
 }
@@ -622,7 +809,7 @@ module.exports = {
   getAllProductionOrders,
   generateNextProductionOrderCode,
   createProductionOrder,
-  assignLeaderToOrder,
+  updateProductionOrderStatus,
   cancelProductionOrder,
   getEligibleCustomerOrders,
 };

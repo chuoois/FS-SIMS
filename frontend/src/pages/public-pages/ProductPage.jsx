@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { getProducts, getProductMetadata } from '../../services/productService';
+import { ProductCard } from '../../components/product/ProductCard';
 import bannerImg from '../../../public/images/product-banner.jpg';
 
 /* =====================================================================
@@ -24,13 +25,6 @@ const DEFAULT_SORT_OPTIONS = [
   { value: 'asc', label: 'Giá: Thấp đến cao' },
   { value: 'desc', label: 'Giá: Cao đến thấp' },
 ];
-
-/* ---------- Tiện ích ---------- */
-const formatVnd = (n) => {
-  const num = Number(n);
-  if (n === null || n === undefined || Number.isNaN(num)) return 'Liên hệ';
-  return `${num.toLocaleString('vi-VN')} ₫`;
-};
 
 /* Chuẩn hoá 1 sản phẩm từ API -> object dùng thống nhất trong UI */
 const normalizeProduct = (p) => {
@@ -60,35 +54,6 @@ const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900';
 
 /* ---------- Thành phần nhỏ ---------- */
-const Photo = ({ src, alt, className = '' }) => {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-
-  return src && !failed ? (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      className={`object-cover ${className}`}
-    />
-  ) : (
-    <div
-      className={`grid place-items-center bg-stone-100 text-[11px] uppercase tracking-widest text-stone-400 ${className}`}
-      role="img"
-      aria-label={alt}
-    >
-      Chưa có ảnh
-    </div>
-  );
-};
-
-const NewBadge = () => (
-  <span className="bg-stone-900 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
-    Mới
-  </span>
-);
-
 const Banner = ({ banner, total }) => (
   <section
     className="relative isolate flex min-h-[360px] items-end overflow-hidden bg-stone-700 md:min-h-[460px]"
@@ -134,47 +99,6 @@ const Banner = ({ banner, total }) => (
       </div>
     </div>
   </section>
-);
-
-const ProductCard = ({ product }) => (
-  <article className="group relative flex flex-col">
-    <div className="relative overflow-hidden bg-stone-100">
-      <a href={`/san-pham/${product.id}`} aria-label={product.name} className="block">
-        <Photo
-          src={product.image}
-          alt={product.name}
-          className="aspect-[4/3] w-full transition-transform duration-500 group-hover:scale-105"
-        />
-      </a>
-
-      {/* Badge góc trái */}
-      <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
-        {product.isNew && <NewBadge />}
-        {product.outOfStock && (
-          <span className="bg-white/90 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-stone-500">
-            Hết hàng
-          </span>
-        )}
-      </div>
-    </div>
-
-    <a href={`/san-pham/${product.id}`} className="mt-4 flex flex-col">
-      {(product.categoryName || product.roomName) && (
-        <span className="text-[11px] text-stone-500">
-          {[product.categoryName, product.roomName].filter(Boolean).join(' · ')}
-        </span>
-      )}
-      <h2 className="mt-1 line-clamp-2 text-[14px] font-semibold text-stone-900 group-hover:underline">
-        {product.name}
-      </h2>
-      <div className="mt-2 flex items-baseline gap-2">
-        <p className="text-[13px] font-bold text-stone-900">{formatVnd(product.price)}</p>
-        {product.oldPrice && Number(product.oldPrice) > Number(product.price) && (
-          <p className="text-[11px] text-stone-400 line-through">{formatVnd(product.oldPrice)}</p>
-        )}
-      </div>
-    </a>
-  </article>
 );
 
 const SkeletonGrid = () => (

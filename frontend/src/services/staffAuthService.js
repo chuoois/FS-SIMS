@@ -14,5 +14,6 @@ import api from './api';
  */
 export async function staffLogin({ email, password }) {
   const response = await api.post('/staff-auth/login', { email, password }, { withCredentials: true });
-  return response.data; // { message, accessToken, user }
+  const body = response.data;
+  return body?.data ? { ...body.data, message: body.message } : body;
 }

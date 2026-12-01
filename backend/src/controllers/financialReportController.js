@@ -167,8 +167,7 @@ async function exportFinancialReport(req, res) {
       csv += `Thực thu (Đã thanh toán),${summaryDTO.metrics.paidRevenue}\n`;
       csv += `Công nợ phải thu,${summaryDTO.metrics.receivableAmount}\n`;
       csv += `Tổng chi phí nhập vật tư,${summaryDTO.metrics.totalCost}\n`;
-      csv += `Lợi nhuận gộp ước tính,${summaryDTO.metrics.grossProfit}\n`;
-      csv += `Tỷ suất lợi nhuận gộp,${summaryDTO.metrics.profitMargin}%\n\n`;
+      csv += `Lợi nhuận gộp ước tính,${summaryDTO.metrics.grossProfit}\n\n`;
 
       csv += `2. CHI TIẾT DOANH THU ĐƠN HÀNG\n`;
       csv += `Mã đơn,Khách hàng,Số điện thoại,Loại đơn,Tổng tiền,Đã thu,Còn lại,Trạng thái,Ngày tạo\n`;

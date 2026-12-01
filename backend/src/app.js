@@ -22,6 +22,7 @@ const leaderStaffRoutes = require('./routes/leaderStaffRoutes');
 const cartRoutes = require('./routes/cartRoutes');
 const customerOrderRoutes = require('./routes/customerOrderRoutes');
 const financialReportRoutes = require('./routes/financialReportRoutes');
+const categoryRoutes = require('./routes/categoryRoutes');
 
 const app = express();
 
@@ -59,6 +60,7 @@ app.use('/api/leader-staff', leaderStaffRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/customer-orders', customerOrderRoutes);
 app.use('/api/financial-reports', financialReportRoutes);
+app.use('/api/categories', categoryRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

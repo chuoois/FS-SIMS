@@ -8,11 +8,11 @@ const express = require('express');
 const {
   getOrders,
   getOrderDetail,
-  cancelOrder,
   updateOrderStatus,
   getOwnerRequests,
   getOwnerRequestDetail,
   reviewRequest,
+  cancelOwnerRequest,
   getStaffLeaders,
   assignLeader,
   inspectOrder,
@@ -21,8 +21,8 @@ const {
 const {
   getLeaderOrders,
   leaderAccept,
-  leaderProgress,
   leaderSubmit,
+  uploadInspectionImage,
 } = require('../controllers/leaderStaffController');
 
 const { authenticate, requireRole } = require('../middlewares/authMiddleware');
@@ -41,26 +41,15 @@ router.get('/leaders', requireRole('OWNER', 'SALES', 'LEADERSTAFF', 'MANAGER', '
 router.get('/owner/requests', requireRole('OWNER'), getOwnerRequests);
 router.get('/owner/requests/:id', requireRole('OWNER'), getOwnerRequestDetail);
 router.post('/owner/requests/:id/review', requireRole('OWNER'), reviewRequest);
+router.post('/owner/requests/:id/cancel', requireRole('OWNER'), cancelOwnerRequest);
 
 // ── 3. Leader (Tổ trưởng xưởng) xử lý sản xuất ──────────────
 router.get('/leader/orders', requireRole('LEADERSTAFF', 'OWNER'), getLeaderOrders);
 router.post('/leader/orders/:id/accept', requireRole('LEADERSTAFF', 'OWNER'), leaderAccept);
-router.post('/leader/orders/:id/progress', requireRole('LEADERSTAFF', 'OWNER'), leaderProgress);
 router.post('/leader/orders/:id/submit-inspection', requireRole('LEADERSTAFF', 'OWNER'), leaderSubmit);
 
 // ── 4. Upload hình ảnh nghiệm thu sản phẩm ─────────────────
-router.post('/upload-inspection-image', upload.array('images', 5), (req, res) => {
-  try {
-    const urls = (req.files || []).map((f) => f.path || f.url || f.secure_url).filter(Boolean);
-    return res.status(200).json({
-      message: 'Tải lên hình ảnh nghiệm thu thành công',
-      urls,
-      images: urls,
-    });
-  } catch (err) {
-    return res.status(500).json({ message: 'Lỗi tải ảnh nghiệm thu', error: err.message });
-  }
-});
+router.post('/upload-inspection-image', upload.array('images', 5), uploadInspectionImage);
 
 // ── 5. Owner quản lý phân công & nghiệm thu đơn hàng ────────
 router.post('/orders/:id/assign-leader', requireRole('OWNER', 'SALES', 'ADMIN'), assignLeader);
@@ -69,9 +58,6 @@ router.post('/orders/:id/inspect', requireRole('OWNER', 'SALES', 'ADMIN'), inspe
 // ── 6. Quản lý danh sách đơn hàng ────────────────────────────
 // GET /api/order-management
 router.get('/', requireRole('OWNER', 'SALES'), getOrders);
-
-// POST /api/order-management/:id/cancel
-router.post('/:id/cancel', requireRole('OWNER', 'SALES'), cancelOrder);
 
 // PATCH /api/order-management/:id/status
 router.patch('/:id/status', requireRole('OWNER'), updateOrderStatus);

@@ -8,12 +8,13 @@ const {
   getLeaderOrders,
   getLeaderOrderDetail,
   leaderAccept,
-  leaderProgress,
   leaderSubmit,
+  uploadInspectionImage,
 } = require('../controllers/leaderStaffController');
 
 const { authenticate, requireRole } = require('../middlewares/authMiddleware');
 const upload = require('../middlewares/uploadMiddleware');
+const { ApiError } = require('../utils/ApiError');
 
 const router = express.Router();
 
@@ -30,25 +31,23 @@ router.get('/orders/:id', getLeaderOrderDetail);
 // 3. Tiếp nhận đơn hàng sản xuất
 router.post('/orders/:id/accept', leaderAccept);
 
-// 4. Cập nhật tiến độ sản xuất (đánh dấu hoàn thành / chưa hoàn thành)
-router.post('/orders/:id/progress', leaderProgress);
-
-// 5 & 6. Gửi yêu cầu nghiệm thu lên Chủ xưởng (hoặc nộp lại sau khi khắc phục)
+// 4 & 5. Gửi yêu cầu nghiệm thu lên Chủ xưởng (hoặc nộp lại sau khi khắc phục)
 router.post('/orders/:id/submit-inspection', leaderSubmit);
 
-// 7. Upload hình ảnh thành phẩm nghiệm thu
-router.post('/upload-inspection-image', upload.array('images', 5), (req, res) => {
-  try {
-    const urls = (req.files || []).map((f) => f.path || f.url || f.secure_url).filter(Boolean);
-    return res.status(200).json({
-      message: 'Tải lên hình ảnh nghiệm thu thành công',
-      urls,
-      images: urls,
+// 6. Upload hình ảnh thành phẩm nghiệm thu
+router.post(
+  '/upload-inspection-image',
+  (req, res, next) => {
+    upload.array('images', 5)(req, res, (err) => {
+      if (err) {
+        console.error('[leaderStaffRoutes.upload-inspection-image]', err);
+        return next(new ApiError(400, err.message || 'Lỗi khi tải ảnh nghiệm thu lên máy chủ.'));
+      }
+      return next();
     });
-  } catch (err) {
-    return res.status(500).json({ message: 'Lỗi tải ảnh nghiệm thu', error: err.message });
-  }
-});
+  },
+  uploadInspectionImage
+);
 
 module.exports = router;
 

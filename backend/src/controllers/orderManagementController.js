@@ -8,7 +8,6 @@
 const {
   getOrdersWithPagination,
   findOrderById,
-  cancelOrder: cancelOrderModel,
   updateOrderStatus: updateOrderStatusModel,
   assignLeaderToCustomerOrder,
   ownerInspectOrder,
@@ -18,11 +17,14 @@ const {
   getRequestsWithPagination,
   findRequestById,
   reviewOrderRequest,
+  cancelOrderRequest,
 } = require('../models/SaleRequestModel');
 
 const { UserAccount } = require('../models/userAccount.model');
 const { UserRole } = require('../models/userRole.model');
-const { toRequestDTO } = require('../utils/saleOrderValidator');
+const { toRequestDTO, validateCancelRequestInput } = require('../utils/saleOrderValidator');
+const { ApiError } = require('../utils/ApiError');
+const { buildSuccessResponse } = require('../utils/successResponse');
 
 const {
   validateUpdateStatusInput,
@@ -46,6 +48,7 @@ async function getOrders(req, res) {
       sort,
       page: Math.max(1, parseInt(page, 10) || 1),
       limit: Math.min(100, Math.max(1, parseInt(limit, 10) || 10)),
+      excludeCancelled: true,
     });
 
     return res.status(200).json({
@@ -99,48 +102,9 @@ async function getOrderDetail(req, res) {
 }
 
 /**
- * 3. POST /api/order-management/:id/cancel
- * Hủy đơn hàng (Owner / Sales)
- * Điều kiện: Đơn chưa COMPLETED và chưa CANCELLED
- */
-async function cancelOrder(req, res) {
-  try {
-    const { id } = req.params;
-    const orderId = parseInt(id, 10);
-
-    if (!orderId || isNaN(orderId) || orderId <= 0) {
-      return res.status(400).json({ message: 'Mã đơn hàng không hợp lệ.' });
-    }
-
-    const order = await cancelOrderModel(orderId, {
-      cancelledBy: req.user?.email || 'OWNER',
-    });
-
-
-    return res.status(200).json({
-      message: 'Hủy đơn hàng thành công.',
-      order: toOrderManagementDTO(order),
-    });
-  } catch (error) {
-    console.error('[orderManagementController.cancelOrder]', error);
-    const isNotFound = error.message && error.message.includes('Không tìm thấy');
-    const isClientError = error.message && (
-      error.message.includes('đã hoàn thành') ||
-      error.message.includes('đã được hủy')
-    );
-    const statusCode = isNotFound ? 404 : isClientError ? 400 : 500;
-
-    return res.status(statusCode).json({
-      message: error.message || 'Lỗi máy chủ khi hủy đơn hàng',
-      error: error.message,
-    });
-  }
-}
-
-/**
- * 4. PATCH /api/order-management/:id/status
+ * 3. PATCH /api/order-management/:id/status
  * Cập nhật trạng thái đơn hàng (Owner)
- * Body: { status: 'CONFIRMED' | 'IN_PRODUCTION' | 'COMPLETED' | 'CANCELLED' }
+ * Body: { status: 'CONFIRMED' | 'IN_PRODUCTION' | 'COMPLETED' }
  */
 async function updateOrderStatus(req, res) {
   try {
@@ -170,6 +134,7 @@ async function updateOrderStatus(req, res) {
     const isNotFound = error.message && error.message.includes('Không tìm thấy');
     const isClientError = error.message && (
       error.message.includes('không hợp lệ') ||
+      error.message.includes('không thể hủy') ||
       error.message.includes('đã bị hủy') ||
       error.message.includes('đã hoàn thành') ||
       error.message.includes('đã ở trạng thái') ||
@@ -281,6 +246,42 @@ async function reviewRequest(req, res) {
       message: error.message || 'Lỗi khi thẩm định yêu cầu thiết kế',
       error: error.message,
     });
+  }
+}
+
+/**
+ * POST /api/order-management/owner/requests/:id/cancel
+ * Owner hủy yêu cầu khách hàng (chuyển sang CANCELLED)
+ */
+async function cancelOwnerRequest(req, res, next) {
+  try {
+    const validation = validateCancelRequestInput(req.params?.id, req.body);
+    if (!validation.isValid) {
+      return next(new ApiError(400, validation.error));
+    }
+
+    const cancelledBy = req.user?.email || req.user?.full_name || 'OWNER';
+    const request = await cancelOrderRequest(validation.value.requestId, {
+      reason: validation.value.reason,
+      cancelledBy,
+    });
+
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
+      message: 'Hủy yêu cầu khách hàng thành công.',
+      data: toRequestDTO(request),
+      req,
+    }));
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return next(error);
+    }
+    if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) {
+      return next(new ApiError(error.statusCode, error.detail || error.message));
+    }
+    const apiError = new ApiError(500, 'Lỗi máy chủ khi hủy yêu cầu khách hàng.');
+    apiError.cause = error;
+    return next(apiError);
   }
 }
 
@@ -415,11 +416,11 @@ async function inspectOrder(req, res) {
 module.exports = {
   getOrders,
   getOrderDetail,
-  cancelOrder,
   updateOrderStatus,
   getOwnerRequests,
   getOwnerRequestDetail,
   reviewRequest,
+  cancelOwnerRequest,
   getStaffLeaders,
   assignLeader,
   inspectOrder,

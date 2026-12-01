@@ -11,6 +11,8 @@ const {
   getSaleCustomers,
   getSaleCustomerById,
   createSaleCustomer,
+  updateSaleCustomer,
+  deleteSaleCustomer,
 } = require('../controllers/saleCustomerController');
 
 const {
@@ -25,6 +27,9 @@ const {
   updateSalesRequest,
   updateDesignFile,
   deleteDesignImage,
+  finalizeRequestQuote,
+  submitDesignAndQuote,
+  cancelRequest,
 } = require('../controllers/saleContractController');
 
 const {
@@ -41,6 +46,7 @@ const { createProductMaterial, createProductColor } = require('../controllers/pr
 const { authenticate, requireRole } = require('../middlewares/authMiddleware');
 const upload = require('../middlewares/uploadMiddleware');
 const uploadDesign = require('../middlewares/uploadDesignMiddleware');
+const { ApiError } = require('../utils/ApiError');
 
 const router = express.Router();
 
@@ -74,6 +80,8 @@ router.post('/colors', createProductColor);
 router.get('/customers', getSaleCustomers);
 router.post('/customers', createSaleCustomer);
 router.get('/customers/:id', getSaleCustomerById);
+router.put('/customers/:id', updateSaleCustomer);
+router.delete('/customers/:id', deleteSaleCustomer);
 
 // ── Luồng Hợp đồng (Contract) ──────────────────────────────
 router.post('/contracts', createOfflineContract);
@@ -124,6 +132,34 @@ router.delete(
   '/requests/:id/design/:imageId',
   requireRole('OWNER'),
   deleteDesignImage
+);
+router.patch(
+  '/requests/:id/quote',
+  requireRole('OWNER'),
+  finalizeRequestQuote
+);
+router.patch(
+  '/requests/:id/submit-design-quote',
+  requireRole('OWNER'),
+  (req, res, next) => {
+    const uploader =
+      typeof uploadDesign.array === 'function'
+        ? uploadDesign.array('design_files', 30)
+        : (_req, _res, cb) => cb();
+    uploader(req, res, (err) => {
+      if (err) {
+        console.error('[saleOrderRoutes.submitDesignAndQuote]', err);
+        return next(new ApiError(400, err.message || 'Lỗi khi tải file thiết kế lên máy chủ.'));
+      }
+      return next();
+    });
+  },
+  submitDesignAndQuote
+);
+router.post(
+  '/requests/:id/cancel',
+  requireRole('OWNER'),
+  cancelRequest
 );
 
 module.exports = router;

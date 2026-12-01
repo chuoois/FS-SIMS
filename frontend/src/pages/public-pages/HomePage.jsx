@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getProducts } from '../../services/productService';
+import { ProductCard } from '../../components/product/ProductCard';
 
 const IN_STORE_PARAMS = { page: 1, limit: 8 };
 const NEW_ARRIVAL_PARAMS = { page: 1, limit: 4, is_new: true, sort_by: 'newest' };
@@ -20,7 +21,7 @@ const HERO_SLIDES = [
     accent: 'Sum Vầy',
     text: 'Bàn ghế ăn gỗ nguyên khối bền chắc cùng năm tháng, kết nối những khoảnh khắc yêu thương của gia đình.',
     href: '/products',
-    image: '/assets/slide_ban_an.png',
+    image: '/assets/slide_ban_an.jpg',
   },
   {
     eyebrow: 'NỘI THẤT PHÒNG NGỦ',
@@ -28,7 +29,7 @@ const HERO_SLIDES = [
     accent: 'Bình Yên',
     text: 'Giường ngủ, tủ áo và táp đầu giường từ gỗ cao cấp – kiến tạo không gian thư thái cho giấc ngủ an lành.',
     href: '/products',
-    image: '/assets/slide_phong_ngu.png',
+    image: '/assets/slide_phong_ngu.jpg',
   },
 ];
 
@@ -37,14 +38,7 @@ const STORY = {
   text: 'Góc Nhà chọn từng món đồ nội thất và trang trí từ các nhà thiết kế, xưởng thủ công mà chúng tôi tin tưởng. Khám phá từng bộ sưu tập để tìm món đồ hợp với căn nhà của bạn.',
   cta: 'Khám phá sản phẩm',
   href: '/products',
-  image: '/assets/slide_ban_an.png',
-};
-
-/* ---------- Tiện ích ---------- */
-const formatVnd = (n) => {
-  const num = Number(n);
-  if (n === null || n === undefined || Number.isNaN(num)) return 'Liên hệ';
-  return `${num.toLocaleString('vi-VN')} ₫`;
+  image: '/assets/slide_ban_an.jpg',
 };
 
 /* Chuẩn hoá sản phẩm từ API (hỗ trợ camelCase & snake_case) */
@@ -132,44 +126,6 @@ const SectionHeading = ({ id, eyebrow, children, href = '/products', linkText = 
       </a>
     )}
   </div>
-);
-
-const ProductCard = ({ product }) => (
-  <article className="group relative flex flex-col">
-    <div className="relative overflow-hidden bg-stone-100">
-      <a href={`/products/${product.id}`} aria-label={product.name} className="block">
-        <Photo
-          src={product.image}
-          alt={product.name}
-          tone="bg-stone-100"
-          className="aspect-[4/3] w-full transition-transform duration-500 group-hover:scale-105"
-        />
-      </a>
-
-      <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
-        {product.isNew && (
-          <span className="bg-stone-900 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
-            Mới
-          </span>
-        )}
-        {product.outOfStock && (
-          <span className="bg-white/90 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-stone-500">
-            Hết hàng
-          </span>
-        )}
-      </div>
-    </div>
-
-    <a href={`/products/${product.id}`} className="mt-4 flex flex-col">
-      <h3 className="line-clamp-2 text-[14px] font-semibold text-stone-900 group-hover:underline">{product.name}</h3>
-      <div className="mt-2 flex items-baseline gap-2">
-        <p className="text-[13px] font-bold text-stone-900">{formatVnd(product.price)}</p>
-        {product.oldPrice && Number(product.oldPrice) > Number(product.price) && (
-          <p className="text-[11px] text-stone-400 line-through">{formatVnd(product.oldPrice)}</p>
-        )}
-      </div>
-    </a>
-  </article>
 );
 
 const SkeletonGrid = ({ count, cols }) => (
@@ -309,7 +265,7 @@ const ProductSection = ({ id, anchor, eyebrow, title, params, count, cols, empty
       {!loading && !error && items.length > 0 && (
         <div className={`mt-8 grid grid-cols-2 gap-x-6 gap-y-10 ${cols}`}>
           {items.map((p) => (
-            <ProductCard key={p.id} product={p} />
+            <ProductCard key={p.id} product={p} headingLevel="h3" />
           ))}
         </div>
       )}

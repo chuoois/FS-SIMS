@@ -39,7 +39,7 @@ export function CartProvider({ children }) {
         return null;
       }
       console.error('[CartContext] Không thể tải giỏ hàng:', requestError);
-      setError(requestError.response?.data?.message || 'Không thể tải giỏ hàng. Vui lòng thử lại.');
+      setError(requestError.response?.data?.detail || requestError.response?.data?.message || 'Không thể tải giỏ hàng. Vui lòng thử lại.');
       throw requestError;
     } finally {
       setLoading(false);
@@ -70,7 +70,7 @@ export function CartProvider({ children }) {
           return;
         }
         console.error('[CartContext] Không thể tải giỏ hàng:', requestError);
-        setError(requestError.response?.data?.message || 'Không thể tải giỏ hàng. Vui lòng thử lại.');
+        setError(requestError.response?.data?.detail || requestError.response?.data?.message || 'Không thể tải giỏ hàng. Vui lòng thử lại.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -103,12 +103,18 @@ export function CartProvider({ children }) {
     (productId) => applyMutation(() => cartService.removeCartItem(productId)),
     [applyMutation]
   );
-  const submitRequest = useCallback(async (contactInfo) => {
-    const response = await cartService.createCartOrderRequest(contactInfo);
-    setCart({ items: [], itemCount: 0, subtotal: 0 });
-    setError('');
+  const submitRequest = useCallback(async (contactInfo, productIds) => {
+    const response = await cartService.createCartOrderRequest(contactInfo, productIds);
+    try {
+      const refreshedCart = await refreshCart();
+      if (!refreshedCart) {
+        setError('Không thể tải giỏ hàng. Vui lòng thử lại.');
+      }
+    } catch (refreshError) {
+      console.error('[CartContext] Yêu cầu đã gửi nhưng không thể tải lại giỏ hàng:', refreshError);
+    }
     return response.data;
-  }, []);
+  }, [refreshCart]);
 
   const value = useMemo(
     () => ({

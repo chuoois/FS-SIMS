@@ -5,8 +5,7 @@
 // 1. Xem danh sách đơn hàng (hàng sẵn & hàng đặt làm, tìm kiếm, lọc, phân trang)
 // 2. Xem chi tiết đơn hàng (thông tin khách, sản phẩm, bản vẽ thiết kế, thanh toán)
 // 3. Quản lý trạng thái đơn hàng tuần tự (Next Action Button):
-//    Quy trình: Mới (NEW) -> Đã xác nhận (CONFIRMED) -> Đang xử lý (IN_PRODUCTION) -> Chờ nghiệm thu (UNDER_INSPECTION) -> Sẵn sàng giao (READY_TO_DELIVER) -> Hoàn thành (COMPLETED)
-// 4. Hủy đơn hàng chưa hoàn thành
+//    Quy trình tại xưởng: Mới (NEW) -> Đã xác nhận (CONFIRMED) -> Đang sản xuất (IN_PRODUCTION) -> Chờ nghiệm thu (UNDER_INSPECTION) -> Sẵn sàng giao (READY_TO_DELIVER)
 // Chuẩn hóa 100% theo FSSIMS Design System (Xưởng sản xuất đồ gỗ nội thất Góc Nhà)
 // =========================================================
 
@@ -17,12 +16,9 @@ import {
   Search,
   RotateCw,
   Eye,
-  Ban,
   Clock,
   CheckCircle2,
-  XCircle,
   X,
-  AlertTriangle,
   Calendar,
   Layers,
   User,
@@ -41,7 +37,6 @@ import { DesignGallery, isOwnerDesignImage } from '../../components/common/Desig
 import {
   getOrders,
   getOrderDetail,
-  cancelOrder as cancelOrderApi,
   updateOrderStatus as updateOrderStatusApi,
 } from '../../services/orderManagementService';
 import { TablePagination } from '../../components/common/TablePagination';
@@ -50,6 +45,7 @@ import {
   formatVND as formatCurrency,
   formatDateVN as formatDate,
   formatDateTimeVN as formatDateTime,
+  formatOrderDisplayNote,
 } from '../../utils/formatters';
 
 // ─── Hằng số ──────────────────────────────────────────────
@@ -59,9 +55,7 @@ const STATUSES = [
   'IN_PRODUCTION',
   'UNDER_INSPECTION',
   'READY_TO_DELIVER',
-  'DELIVERING',
   'COMPLETED',
-  'CANCELLED',
 ];
 
 const ORDER_TYPES = ['ALL', 'READY', 'CUSTOM'];
@@ -70,12 +64,10 @@ const STATUS_LABELS = {
   ALL: 'Tất cả đơn',
   NEW: 'Mới tạo',
   CONFIRMED: 'Đã xác nhận',
-  IN_PRODUCTION: 'Đang gia công',
+  IN_PRODUCTION: 'Đang sản xuất',
   UNDER_INSPECTION: 'Chờ nghiệm thu',
   READY_TO_DELIVER: 'Sẵn sàng giao',
-  DELIVERING: 'Đang giao hàng',
   COMPLETED: 'Hoàn thành',
-  CANCELLED: 'Đã hủy',
 };
 
 const ORDER_TYPE_LABELS = {
@@ -83,20 +75,13 @@ const ORDER_TYPE_LABELS = {
   CUSTOM: 'Đặt làm theo mẫu',
 };
 
-// Cấu hình trạng thái kế tiếp trong quy trình tuần tự
+// Cấu hình trạng thái kế tiếp trong quy trình tại xưởng (không chuyển sang COMPLETED tại trang này)
 const NEXT_STATUS_CONFIG = {
   NEW: {
     nextStatus: 'CONFIRMED',
     actionLabel: 'Tiếp nhận đơn',
     nextLabel: 'Đã xác nhận',
     buttonClass: 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100',
-    icon: CheckCircle2,
-  },
-  READY_TO_DELIVER: {
-    nextStatus: 'COMPLETED',
-    actionLabel: 'Xác nhận hoàn thành',
-    nextLabel: 'Hoàn thành',
-    buttonClass: 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
     icon: CheckCircle2,
   },
 };
@@ -110,6 +95,22 @@ function OrderDetailModal({
   onGoToProductionOrders,
 }) {
   const [previewImg, setPreviewImg] = useState(null);
+
+  useEffect(() => {
+    if (!order) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (previewImg) {
+          setPreviewImg(null);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [order, previewImg, onClose]);
+
   if (!order) return null;
   const nextConfig = NEXT_STATUS_CONFIG[order.status];
   const NextIcon = nextConfig?.icon || CheckCircle2;
@@ -124,12 +125,15 @@ function OrderDetailModal({
   const generalOwnerImgs = (order.images || []).filter(isOwnerDesignImage);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-xs overflow-y-auto">
-      <div className="relative w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-stone-200 my-8">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="relative w-full max-w-3xl rounded-xl bg-white shadow-xl border border-stone-200 my-8">
         {/* Header Modal */}
         <div className="flex items-center justify-between border-b border-stone-200 px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-amber-100 p-2 text-amber-900">
+            <div className="rounded-lg bg-amber-100 p-2 text-amber-900">
               <FileText className="h-5 w-5" />
             </div>
             <div>
@@ -146,7 +150,7 @@ function OrderDetailModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 transition focus-visible:outline-none"
+            className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
             aria-label="Đóng"
           >
             <X className="h-5 w-5" />
@@ -156,7 +160,7 @@ function OrderDetailModal({
         {/* Nội dung chi tiết */}
         <div className="max-h-[72vh] overflow-y-auto px-6 py-5 space-y-5">
           {/* Trạng thái & hành động kế tiếp */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-50 p-4 border border-stone-200">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-stone-50 p-4 border border-stone-200">
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium text-stone-500">Trạng thái hiện tại:</span>
               <CustomerOrderStatusBadge status={order.status} />
@@ -167,7 +171,7 @@ function OrderDetailModal({
                   type="button"
                   onClick={() => onAdvanceStatus(order)}
                   disabled={isAdvancing}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold shadow-xs transition active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${nextConfig.buttonClass}`}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition motion-reduce:transition-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${nextConfig.buttonClass}`}
                   title={nextConfig.actionLabel}
                 >
                   {isAdvancing ? (
@@ -185,7 +189,7 @@ function OrderDetailModal({
                     onClose();
                     onGoToProductionOrders(order);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 shadow-xs transition hover:bg-amber-100 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 transition motion-reduce:transition-none hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                   title="Chuyển sang trang Quản lý Lệnh Gia Công để giao việc cho thợ"
                 >
                   <Hammer className="h-3.5 w-3.5" />
@@ -199,7 +203,7 @@ function OrderDetailModal({
                     onClose();
                     onGoToProductionOrders(order);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-stone-100 px-3 py-1.5 text-xs font-semibold text-stone-800 shadow-xs transition hover:bg-stone-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-stone-100 px-3 py-1.5 text-xs font-semibold text-stone-800 transition motion-reduce:transition-none hover:bg-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                   title="Xem tiến độ và lệnh gia công tại xưởng"
                 >
                   <Hammer className="h-3.5 w-3.5" />
@@ -213,7 +217,7 @@ function OrderDetailModal({
                     onClose();
                     onGoToProductionOrders(order);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-900 shadow-xs transition hover:bg-orange-100 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-900 transition motion-reduce:transition-none hover:bg-orange-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                   title="Kiểm tra ảnh thành phẩm và duyệt nghiệm thu chất lượng"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5 text-orange-600" />
@@ -274,11 +278,16 @@ function OrderDetailModal({
                     <span className="font-medium font-mono text-emerald-800">{formatDate(order.deliveredDate)}</span>
                   </div>
                 )}
-                {order.note && (
-                  <div className="border-t border-stone-100 pt-1 text-stone-500">
-                    <span className="font-medium text-stone-700">Ghi chú:</span> {order.note}
-                  </div>
-                )}
+                {(() => {
+                  const displayNote = formatOrderDisplayNote(order.note, { hideInternalTags: true });
+                  if (!displayNote) return null;
+                  return (
+                    <div className="border-t border-stone-100 pt-1 text-stone-500">
+                      <span className="font-medium text-stone-700">Ghi chú:</span>
+                      <p className="mt-0.5 whitespace-pre-line text-stone-600">{displayNote}</p>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -311,11 +320,10 @@ function OrderDetailModal({
 
           {/* Danh sách sản phẩm & Hồ sơ thiết kế trong đơn */}
           <div
-            className={`rounded-xl p-4 space-y-4 ${
-              order.orderType === 'CUSTOM'
-                ? 'border border-amber-300 bg-amber-50/30'
-                : 'border border-stone-200 bg-stone-50/30'
-            }`}
+            className={`rounded-xl p-4 space-y-4 ${order.orderType === 'CUSTOM'
+              ? 'border border-amber-300 bg-amber-50/30'
+              : 'border border-stone-200 bg-stone-50/30'
+              }`}
           >
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-stone-800 flex items-center gap-1.5">
@@ -511,14 +519,14 @@ function OrderDetailModal({
         </div>
 
         {/* Footer Modal */}
-        <div className="flex items-center justify-between border-t border-stone-200 px-6 py-4 bg-stone-50 rounded-b-2xl">
+        <div className="flex items-center justify-between border-t border-stone-200 px-6 py-4 bg-stone-50 rounded-b-xl">
           <div>
             {nextConfig && (
               <button
                 type="button"
                 onClick={() => onAdvanceStatus(order)}
                 disabled={isAdvancing}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold shadow-xs transition active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${nextConfig.buttonClass}`}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold transition motion-reduce:transition-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${nextConfig.buttonClass}`}
                 title={nextConfig.actionLabel}
               >
                 {isAdvancing ? (
@@ -536,7 +544,7 @@ function OrderDetailModal({
                   onClose();
                   onGoToProductionOrders(order);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 shadow-xs transition hover:bg-amber-100 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 transition motion-reduce:transition-none hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                 title="Chuyển sang trang Quản lý Lệnh Gia Công để giao việc cho thợ"
               >
                 <Hammer className="h-4 w-4" />
@@ -550,7 +558,7 @@ function OrderDetailModal({
                   onClose();
                   onGoToProductionOrders(order);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-stone-100 px-4 py-2 text-xs font-semibold text-stone-800 shadow-xs transition hover:bg-stone-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-stone-100 px-4 py-2 text-xs font-semibold text-stone-800 transition motion-reduce:transition-none hover:bg-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                 title="Xem tiến độ và lệnh gia công tại xưởng"
               >
                 <Hammer className="h-4 w-4" />
@@ -564,7 +572,7 @@ function OrderDetailModal({
                   onClose();
                   onGoToProductionOrders(order);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-4 py-2 text-xs font-semibold text-orange-900 shadow-xs transition hover:bg-orange-100 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-4 py-2 text-xs font-semibold text-orange-900 transition motion-reduce:transition-none hover:bg-orange-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                 title="Kiểm tra ảnh thành phẩm và duyệt nghiệm thu chất lượng"
               >
                 <CheckCircle2 className="h-4 w-4 text-orange-600" />
@@ -575,7 +583,7 @@ function OrderDetailModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 shadow-xs transition hover:bg-stone-50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+            className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 transition motion-reduce:transition-none hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
           >
             Đóng
           </button>
@@ -609,59 +617,6 @@ function OrderDetailModal({
   );
 }
 
-// ─── Dialog xác nhận Hủy đơn ─────────────────────────────
-function CancelConfirmDialog({ order, loading, onConfirm, onClose }) {
-  if (!order) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-xs">
-      <div className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl border border-stone-200">
-        <div className="p-6">
-          <div className="flex items-center gap-3">
-            <div className="rounded-full bg-rose-100 p-2.5 text-rose-700">
-              <AlertTriangle className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-stone-900">Xác nhận hủy đơn hàng</h2>
-              <p className="text-xs text-stone-500">Mã đơn: <span className="font-mono">{order.orderCode}</span></p>
-            </div>
-          </div>
-
-          <div className="mt-4 rounded-xl bg-rose-50/50 p-3.5 border border-rose-200 text-xs space-y-1.5">
-            <p className="text-stone-700">
-              Bạn có chắc chắn muốn hủy đơn hàng{' '}
-              <span className="font-bold font-mono text-rose-800">{order.orderCode}</span> của khách hàng{' '}
-              <span className="font-semibold text-stone-900">{order.contactName}</span>?
-            </p>
-            <p className="text-stone-500">
-              ⚠️ Hành động này sẽ chuyển trạng thái đơn hàng sang Đã hủy và không thể hoàn tác.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-2.5 border-t border-stone-200 px-6 py-4 bg-stone-50 rounded-b-2xl">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={loading}
-            className="rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 shadow-xs hover:bg-stone-50 transition active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
-          >
-            Không hủy
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={loading}
-            className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-rose-700 transition active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
-          >
-            {loading ? 'Đang hủy...' : 'Xác nhận hủy'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ─── Trang chính ManageOrdersPage ─────────────────────────
 export function ManageOrdersPage() {
   // States danh sách
@@ -684,9 +639,7 @@ export function ManageOrdersPage() {
 
   // Modals & Action loading
   const [detailOrder, setDetailOrder] = useState(null);
-  const [cancelOrder, setCancelOrder] = useState(null);
   const [advanceLoadingId, setAdvanceLoadingId] = useState(null);
-  const [cancelLoading, setCancelLoading] = useState(false);
 
   // Điều hướng sang trang Quản lý Lệnh Gia Công
   let navigate = null;
@@ -719,7 +672,7 @@ export function ManageOrdersPage() {
         page: currentPage,
         limit: pageSize,
       });
-      setOrders(data.orders || []);
+      setOrders((data.orders || []).filter((o) => o.status !== 'CANCELLED'));
       if (data.pagination) setPagination(data.pagination);
     } catch (err) {
       console.error('Lỗi khi tải danh sách đơn hàng:', err);
@@ -759,22 +712,6 @@ export function ManageOrdersPage() {
     }
   }
 
-  // ── Hủy đơn ─────────────────────────────────────────────
-  async function handleCancelConfirm() {
-    if (!cancelOrder) return;
-    setCancelLoading(true);
-    try {
-      await cancelOrderApi(cancelOrder.orderId);
-      toast.success(`Đã hủy đơn hàng ${cancelOrder.orderCode}.`);
-      setCancelOrder(null);
-      fetchOrders();
-    } catch (err) {
-      toast.error(err?.response?.data?.message || 'Không thể hủy đơn hàng.');
-    } finally {
-      setCancelLoading(false);
-    }
-  }
-
   // ── Chuyển sang trạng thái kế tiếp trong quy trình ───────
   const handleAdvanceStatus = async (order) => {
     const nextConfig = NEXT_STATUS_CONFIG[order.status];
@@ -792,10 +729,10 @@ export function ManageOrdersPage() {
         prevOrders.map((o) =>
           o.orderId === order.orderId
             ? {
-                ...o,
-                status: nextConfig.nextStatus,
-                statusLabel: nextConfig.nextLabel,
-              }
+              ...o,
+              status: nextConfig.nextStatus,
+              statusLabel: nextConfig.nextLabel,
+            }
             : o
         )
       );
@@ -804,10 +741,10 @@ export function ManageOrdersPage() {
         setDetailOrder((prev) =>
           prev
             ? {
-                ...prev,
-                status: nextConfig.nextStatus,
-                statusLabel: nextConfig.nextLabel,
-              }
+              ...prev,
+              status: nextConfig.nextStatus,
+              statusLabel: nextConfig.nextLabel,
+            }
             : prev
         );
       }
@@ -829,9 +766,7 @@ export function ManageOrdersPage() {
     const readyToDeliver = orders.filter((o) => o.status === 'READY_TO_DELIVER').length;
     const completed = orders.filter((o) => o.status === 'COMPLETED').length;
     const underInspection = orders.filter((o) => o.status === 'UNDER_INSPECTION').length;
-    const delivering = orders.filter((o) => o.status === 'DELIVERING').length;
-    const cancelled = orders.filter((o) => o.status === 'CANCELLED').length;
-    return { total, confirmed, inProduction, readyToDeliver, completed, underInspection, delivering, cancelled };
+    return { total, confirmed, inProduction, readyToDeliver, completed, underInspection };
   }, [pagination.totalItems, orders]);
 
   return (
@@ -852,7 +787,7 @@ export function ManageOrdersPage() {
             type="button"
             onClick={handleRefresh}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 shadow-xs transition hover:bg-stone-50 active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 transition motion-reduce:transition-none hover:bg-stone-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
             title="Tải lại danh sách"
           >
             <RotateCw className={`h-3.5 w-3.5 text-stone-500 ${refreshing ? 'animate-spin text-amber-700' : ''}`} />
@@ -896,7 +831,7 @@ export function ManageOrdersPage() {
         {/* Đang xử lý xưởng */}
         <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-xs transition hover:border-stone-300">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-stone-600">Đang gia công</span>
+            <span className="text-xs font-medium text-stone-600">Đang sản xuất</span>
             <div className="rounded-lg bg-stone-100 p-1.5 text-stone-700">
               <Hammer className="h-4 w-4" />
             </div>
@@ -931,12 +866,10 @@ export function ManageOrdersPage() {
           {[
             { key: 'ALL', label: 'Tất cả đơn', count: stats.total },
             { key: 'CONFIRMED', label: 'Đã xác nhận', count: stats.confirmed },
-            { key: 'IN_PRODUCTION', label: 'Đang gia công', count: stats.inProduction },
+            { key: 'IN_PRODUCTION', label: 'Đang sản xuất', count: stats.inProduction },
             { key: 'UNDER_INSPECTION', label: 'Chờ nghiệm thu', count: stats.underInspection },
             { key: 'READY_TO_DELIVER', label: 'Sẵn sàng giao', count: stats.readyToDeliver },
-            { key: 'DELIVERING', label: 'Đang giao hàng', count: stats.delivering },
-            { key: 'COMPLETED', label: 'Hoàn thành', count: stats.completed },
-            { key: 'CANCELLED', label: 'Đã hủy', count: stats.cancelled },
+            { key: 'COMPLETED', label: 'Hoàn thành', count: stats.completed }
           ].map((tab) => {
             const isActive = statusFilter === tab.key;
             return (
@@ -947,17 +880,15 @@ export function ManageOrdersPage() {
                   setStatusFilter(tab.key);
                   setCurrentPage(1);
                 }}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${
-                  isActive
-                    ? 'bg-stone-900 text-white font-semibold'
-                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
-                }`}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${isActive
+                  ? 'bg-stone-900 text-white font-semibold'
+                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
+                  }`}
               >
                 <span>{tab.label}</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-medium ${
-                    isActive ? 'bg-stone-700 text-white' : 'bg-stone-200 text-stone-700'
-                  }`}
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-medium ${isActive ? 'bg-stone-700 text-white' : 'bg-stone-200 text-stone-700'
+                    }`}
                 >
                   {tab.count}
                 </span>
@@ -1021,9 +952,10 @@ export function ManageOrdersPage() {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="rounded-lg border border-stone-300 px-3 py-2 text-xs font-medium text-stone-600 transition hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-stone-50 px-3 py-2 text-xs font-medium text-stone-700 transition motion-reduce:transition-none hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
               >
-                Xóa bộ lọc
+                <X className="h-3.5 w-3.5" />
+                <span>Xóa bộ lọc</span>
               </button>
             )}
           </div>
@@ -1039,6 +971,8 @@ export function ManageOrdersPage() {
                 <th className="py-3 pl-4 pr-3 sm:pl-6">Mã đơn</th>
                 <th className="px-3 py-3">Loại đơn</th>
                 <th className="px-3 py-3">Khách hàng</th>
+                <th className="px-3 py-3">Số điện thoại</th>
+                <th className="px-3 py-3">Sản phẩm</th>
                 <th className="px-3 py-3">Phụ trách</th>
                 <th className="px-3 py-3 text-center">Trạng thái</th>
                 <th className="px-3 py-3 text-right">Tổng tiền</th>
@@ -1073,36 +1007,34 @@ export function ManageOrdersPage() {
                   const nextConfig = NEXT_STATUS_CONFIG[order.status];
                   const NextIcon = nextConfig?.icon || CheckCircle2;
                   const isAdvancing = advanceLoadingId === order.orderId;
-                  const canCancel = order.status !== 'COMPLETED' && order.status !== 'CANCELLED';
 
                   return (
                     <tr key={order.orderId} className="transition hover:bg-stone-50/70">
                       {/* Mã đơn */}
-                      <td className="whitespace-nowrap py-3 pl-4 pr-3 sm:pl-6">
+                      <td className="whitespace-nowrap py-3.5 pl-4 pr-3 sm:pl-6">
                         <button
                           type="button"
                           onClick={() => handleViewDetail(order)}
-                          className="font-mono font-semibold text-amber-900 hover:underline hover:text-amber-950 focus-visible:outline-none"
+                          className="font-mono font-semibold text-amber-900 hover:underline hover:text-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 rounded"
                         >
                           {order.orderCode}
                         </button>
                       </td>
 
                       {/* Loại đơn */}
-                      <td className="whitespace-nowrap px-3 py-3">
+                      <td className="whitespace-nowrap px-3 py-3.5">
                         <span
-                          className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold border ${
-                            order.orderType === 'CUSTOM'
-                              ? 'bg-amber-100 text-amber-900 border-amber-200'
-                              : 'bg-stone-100 text-stone-700 border-stone-200'
-                          }`}
+                          className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium border ${order.orderType === 'CUSTOM'
+                            ? 'bg-amber-50 text-amber-900 border-amber-200'
+                            : 'bg-stone-100 text-stone-700 border-stone-200'
+                            }`}
                         >
                           {ORDER_TYPE_LABELS[order.orderType] || order.orderType}
                         </span>
                       </td>
 
                       {/* Khách hàng */}
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-3.5">
                         <div className="font-medium text-stone-800 flex items-center gap-1.5">
                           <User className="h-3.5 w-3.5 text-stone-400 shrink-0" />
                           <span>{order.contactName}</span>
@@ -1112,9 +1044,15 @@ export function ManageOrdersPage() {
                           <span>{order.contactPhone}</span>
                         </div>
                       </td>
+                      <td className="px-3 py-3.5 font-mono text-stone-600">
+                        {order.contactPhone || '—'}
+                      </td>
+                      <td className="px-3 py-3.5 font-medium text-stone-900">
+                        {order.items?.map((item) => item.productName).join(", ")}
+                      </td>
 
                       {/* Phụ trách */}
-                      <td className="whitespace-nowrap px-3 py-3">
+                      <td className="whitespace-nowrap px-3 py-3.5">
                         {order.staffName ? (
                           <div className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-medium text-stone-800 border border-stone-200">
                             <Hammer className="h-3 w-3 text-amber-900 shrink-0" />
@@ -1128,12 +1066,12 @@ export function ManageOrdersPage() {
                       </td>
 
                       {/* Trạng thái hiện tại */}
-                      <td className="whitespace-nowrap px-3 py-3 text-center">
+                      <td className="whitespace-nowrap px-3 py-3.5 text-center">
                         <CustomerOrderStatusBadge status={order.status} />
                       </td>
 
                       {/* Tổng tiền & Còn nợ */}
-                      <td className="whitespace-nowrap px-3 py-3 text-right">
+                      <td className="whitespace-nowrap px-3 py-3.5 text-right">
                         <div className="font-bold font-mono text-stone-900">
                           {formatCurrency(order.totalAmount)}
                         </div>
@@ -1149,21 +1087,21 @@ export function ManageOrdersPage() {
                       </td>
 
                       {/* Thao tác */}
-                      <td className="whitespace-nowrap py-3 pl-3 pr-4 text-center sm:pr-6">
+                      <td className="whitespace-nowrap py-3.5 pl-3 pr-4 text-center sm:pr-6">
                         <div className="inline-flex items-center justify-center gap-1.5">
-                          {/* 1. Nếu có cấu hình trạng thái kế tiếp (NEW hoặc READY_TO_DELIVER) */}
+                          {/* 1. Nếu có cấu hình trạng thái kế tiếp (NEW -> CONFIRMED) */}
                           {nextConfig && (
                             <button
                               type="button"
                               onClick={() => handleAdvanceStatus(order)}
                               disabled={isAdvancing}
-                              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold shadow-xs transition active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900 ${nextConfig.buttonClass}`}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition motion-reduce:transition-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${nextConfig.buttonClass}`}
                               title={nextConfig.actionLabel}
                             >
                               {isAdvancing ? (
-                                <RotateCw className="h-3 w-3 animate-spin" />
+                                <RotateCw className="h-3.5 w-3.5 animate-spin" />
                               ) : (
-                                <NextIcon className="h-3 w-3" />
+                                <NextIcon className="h-3.5 w-3.5" />
                               )}
                               <span>{nextConfig.actionLabel}</span>
                             </button>
@@ -1174,23 +1112,23 @@ export function ManageOrdersPage() {
                             <button
                               type="button"
                               onClick={() => handleGoToProductionOrders(order)}
-                              className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 shadow-xs transition hover:bg-amber-100 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 transition motion-reduce:transition-none hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                               title="Chuyển sang trang Quản lý Lệnh Gia Công để giao việc cho thợ"
                             >
-                              <Hammer className="h-3 w-3" />
+                              <Hammer className="h-3.5 w-3.5" />
                               <span>Giao việc cho thợ</span>
                             </button>
                           )}
 
-                          {/* 3. Nếu đơn đang gia công IN_PRODUCTION: Lệnh gia công */}
+                          {/* 3. Nếu đơn Đang sản xuất IN_PRODUCTION: Lệnh gia công */}
                           {order.status === 'IN_PRODUCTION' && (
                             <button
                               type="button"
                               onClick={() => handleGoToProductionOrders(order)}
-                              className="inline-flex items-center gap-1 rounded-md border border-stone-300 bg-stone-100 px-2.5 py-1 text-xs font-semibold text-stone-800 shadow-xs transition hover:bg-stone-200 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+                              className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-stone-100 px-2.5 py-1 text-xs font-semibold text-stone-800 transition motion-reduce:transition-none hover:bg-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                               title="Xem tiến độ và lệnh gia công tại xưởng"
                             >
-                              <Hammer className="h-3 w-3" />
+                              <Hammer className="h-3.5 w-3.5" />
                               <span>Lệnh gia công</span>
                             </button>
                           )}
@@ -1200,10 +1138,10 @@ export function ManageOrdersPage() {
                             <button
                               type="button"
                               onClick={() => handleGoToProductionOrders(order)}
-                              className="inline-flex items-center gap-1 rounded-md border border-orange-300 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-900 shadow-xs transition hover:bg-orange-100 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+                              className="inline-flex items-center gap-1 rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-900 transition motion-reduce:transition-none hover:bg-orange-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                               title="Kiểm tra ảnh thành phẩm và duyệt nghiệm thu chất lượng"
                             >
-                              <CheckCircle2 className="h-3 w-3 text-orange-600" />
+                              <CheckCircle2 className="h-3.5 w-3.5 text-orange-600" />
                               <span>Duyệt nghiệm thu</span>
                             </button>
                           )}
@@ -1212,25 +1150,12 @@ export function ManageOrdersPage() {
                           <button
                             type="button"
                             onClick={() => handleViewDetail(order)}
-                            className="inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 shadow-xs transition hover:bg-stone-50 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+                            className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition motion-reduce:transition-none hover:bg-stone-50 hover:text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
                             title="Xem chi tiết đơn hàng"
                           >
-                            <Eye className="h-3 w-3 text-stone-400" />
+                            <Eye className="h-3.5 w-3.5 text-stone-500" />
                             <span>Chi tiết</span>
                           </button>
-
-                          {/* Hủy đơn hàng */}
-                          {canCancel && (
-                            <button
-                              type="button"
-                              onClick={() => setCancelOrder(order)}
-                              className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700 shadow-xs transition hover:bg-rose-100 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
-                              title="Hủy đơn hàng này"
-                            >
-                              <Ban className="h-3 w-3" />
-                              <span>Hủy</span>
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -1266,15 +1191,6 @@ export function ManageOrdersPage() {
           onAdvanceStatus={handleAdvanceStatus}
           advanceLoadingId={advanceLoadingId}
           onGoToProductionOrders={handleGoToProductionOrders}
-        />
-      )}
-
-      {cancelOrder && (
-        <CancelConfirmDialog
-          order={cancelOrder}
-          loading={cancelLoading}
-          onConfirm={handleCancelConfirm}
-          onClose={() => setCancelOrder(null)}
         />
       )}
     </div>

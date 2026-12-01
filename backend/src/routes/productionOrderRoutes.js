@@ -10,7 +10,7 @@ const {
   getEligibleOrders,
   getStaffLeadersList,
   createProductionOrderHandler,
-  assignLeader,
+  updateProductionOrderStatusHandler,
   cancelProductionOrderHandler,
   uploadDesignImages,
   getProductionOrderDetail,
@@ -30,7 +30,7 @@ router.use(authenticate, requireRole('OWNER'));
 router.get('/eligible-orders', getEligibleOrders);
 
 // 2. GET /api/production-orders/staff-leaders
-//    Danh sách trưởng nhóm (LEADERSTAFF) đang ACTIVE (cho dropdown gán trưởng nhóm)
+//    Thông tin thợ xưởng (LEADERSTAFF) đang ACTIVE (hiển thị thợ phụ trách mặc định)
 router.get('/staff-leaders', getStaffLeadersList);
 
 // 3. GET /api/production-orders
@@ -38,12 +38,12 @@ router.get('/staff-leaders', getStaffLeadersList);
 router.get('/', getProductionOrders);
 
 // 4. POST /api/production-orders
-//    Tạo mới lệnh gia công từ đơn hàng khách hàng
+//    Tạo mới lệnh gia công từ đơn hàng khách hàng (mặc định giao thợ duy nhất)
 router.post('/', createProductionOrderHandler);
 
-// 5. PATCH /api/production-orders/:id/assign-leader
-//    Gán trưởng nhóm sản xuất cho lệnh gia công
-router.patch('/:id/assign-leader', assignLeader);
+// 5. PATCH /api/production-orders/:id/status
+//    Cập nhật trạng thái thực hiện lệnh gia công (IN_PROGRESS / SUBMITTED)
+router.patch('/:id/status', updateProductionOrderStatusHandler);
 
 // 6. POST /api/production-orders/:id/cancel
 //    Hủy lệnh gia công (DRAFT hoặc IN_PROGRESS)

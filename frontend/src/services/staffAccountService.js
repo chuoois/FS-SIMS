@@ -20,7 +20,7 @@ export async function getStaffAccounts(params = {}) {
   if (params.limit) cleanParams.limit = params.limit;
 
   const response = await api.get('/staff-accounts', { params: cleanParams });
-  return response.data; // { message, data: accounts, pagination, stats }
+  return response.data; // { status, message, data: accounts, meta: { page, limit, total, totalPages, stats } }
 }
 
 /**
@@ -28,7 +28,7 @@ export async function getStaffAccounts(params = {}) {
  */
 export async function getStaffRoles() {
   const response = await api.get('/staff-accounts/roles');
-  return response.data; // { message, roles }
+  return response.data; // { status, message, data: roles }
 }
 
 /**
@@ -37,7 +37,7 @@ export async function getStaffRoles() {
  */
 export async function getStaffAccountDetail(id) {
   const response = await api.get(`/staff-accounts/${id}`);
-  return response.data; // { message, account }
+  return response.data; // { status, message, data: account }
 }
 
 /**
@@ -46,7 +46,7 @@ export async function getStaffAccountDetail(id) {
  */
 export async function createStaffAccount(data) {
   const response = await api.post('/staff-accounts', data);
-  return response.data; // { message, account }
+  return response.data; // { status, message, data: account }
 }
 
 /**
@@ -56,7 +56,7 @@ export async function createStaffAccount(data) {
  */
 export async function updateStaffAccount(id, data) {
   const response = await api.put(`/staff-accounts/${id}`, data);
-  return response.data; // { message, account }
+  return response.data; // { status, message, data: account }
 }
 
 /**
@@ -66,7 +66,7 @@ export async function updateStaffAccount(id, data) {
  */
 export async function changeStaffAccountStatus(id, status) {
   const response = await api.patch(`/staff-accounts/${id}/status`, { status });
-  return response.data; // { message, status }
+  return response.data; // { status, message, data: { status } }
 }
 
 /**
@@ -75,5 +75,5 @@ export async function changeStaffAccountStatus(id, status) {
  */
 export async function deleteStaffAccount(id) {
   const response = await api.delete(`/staff-accounts/${id}`);
-  return response.data; // { message }
+  return response.data; // { status, message, data: null }
 }

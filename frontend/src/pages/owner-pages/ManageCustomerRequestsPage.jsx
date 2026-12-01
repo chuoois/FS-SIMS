@@ -32,14 +32,17 @@ import {
   Image as ImageIcon,
   Send,
   Layers,
+  Ban,
+  AlertTriangle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import {
   getRequests,
   getRequestById,
-  updateRequestDesign,
   deleteRequestDesignImage,
+  submitRequestDesignAndQuote,
+  cancelRequest,
 } from '../../services/saleOrderService';
 import {
   DesignGallery,
@@ -59,19 +62,27 @@ const STATUSES = [
   'ALL',
   'DESIGNING',
   'DESIGNED',
+  'CONFIRMED',
   'DRAFT',
   'CONVERTED',
   'REJECTED',
+  'CANCELLED',
 ];
 
 const OWNER_ALLOWED_STATUSES = [
   'DESIGNING',
   'DESIGNED',
+  'CONFIRMED',
   'DRAFT',
   'CONVERTED',
   'CONTRACT_CREATED',
   'REJECTED',
+  'CANCELLED',
 ];
+
+const TERMINAL_STATUSES = ['CONVERTED', 'REJECTED', 'CANCELLED'];
+const QUOTE_LOCKED_STATUSES = ['DRAFT', 'CONTRACT_CREATED', 'CONVERTED', 'REJECTED', 'CANCELLED'];
+const FINALIZED_QUOTE_STATUSES = ['CONFIRMED', 'DRAFT', 'CONTRACT_CREATED', 'CONVERTED'];
 
 const SEARCH_BY_OPTIONS = [
   { value: 'ALL', label: 'Tất cả tiêu chí' },
@@ -82,7 +93,18 @@ const SEARCH_BY_OPTIONS = [
 
 const PAGE_SIZE_OPTIONS = [5, 10, 20, 50];
 
-// ─── Huy hiệu trạng thái bản thiết kế (đếm số ảnh từ order_request_image) ─
+// ─── Đếm số ảnh bản vẽ thiết kế của Chủ xưởng (loại trừ ảnh mẫu khách gửi) ─
+function countOwnerDesignImages(req) {
+  if (!req) return 0;
+  const generalCnt = (req.images || []).filter((img) => isOwnerDesignImage(img)).length;
+  const itemsCnt = (req.items || []).reduce(
+    (sum, it) => sum + (it.images || []).filter((img) => isOwnerDesignImage(img)).length,
+    0
+  );
+  return generalCnt + itemsCnt;
+}
+
+// ─── Huy hiệu trạng thái bản thiết kế (đếm ảnh bản vẽ xưởng) ─
 function DesignStatusBadge({ count = 0 }) {
   if (count > 0) {
     return (
@@ -101,35 +123,47 @@ function DesignStatusBadge({ count = 0 }) {
 }
 
 // ─── Component Thẻ Bản Thiết Kế Cho Từng Sản Phẩm ────────────────
-function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated }) {
-  const [description, setDescription] = useState(item.description || '');
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [filePreview, setFilePreview] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
+function ItemDesignCard({
+  item,
+  index,
+  requestId,
+  generalImages = [],
+  draft = null,
+  readOnly = false,
+  isPriceFinalized = false,
+  onDraftChange,
+  onUpdated,
+}) {
   const [deletingImageId, setDeletingImageId] = useState(null);
-  const [justSent, setJustSent] = useState(false);
-  const [lastSavedFallback, setLastSavedFallback] = useState(null);
   const [submitError, setSubmitError] = useState('');
   const fileInputRef = useRef(null);
-  const submitLockRef = useRef(false);
 
-  useEffect(() => {
-    setDescription(item.description || '');
-  }, [item.description]);
+  const description = draft?.description ?? item.description ?? '';
+  const selectedFile = draft?.selectedFile ?? null;
+  const filePreview = draft?.filePreview ?? null;
 
   const itemImages = (item.images || [])
-    .map((img) => (typeof img === 'string' ? { imageUrl: img } : img))
+    .map((img) =>
+      typeof img === 'string'
+        ? { imageUrl: img }
+        : {
+          ...img,
+          imageId: img?.imageId || img?.requestImageId || img?.request_image_id || null,
+          requestImageId: img?.requestImageId || img?.request_image_id || img?.imageId || null,
+          imageUrl: img?.imageUrl || img?.image_url || img?.url || '',
+          isOwnerDesign:
+            img?.isOwnerDesign ??
+            (img?.imageType === 'OWNER_DESIGN' ||
+              String(img?.image_type || '').toUpperCase() === 'DESIGN'),
+        }
+    )
     .filter((img) => img?.imageUrl);
 
   const directCustomerImages = itemImages.filter((img) => !isOwnerDesignImage(img));
   const ownerImages = itemImages.filter((img) => isOwnerDesignImage(img));
-  const displaySavedImages =
-    ownerImages.length > 0
-      ? ownerImages
-      : lastSavedFallback
-        ? [lastSavedFallback]
-        : [];
+  const displaySavedImages = ownerImages;
   const latestSavedImage = displaySavedImages[displaySavedImages.length - 1] || null;
+  const justSent = isPriceFinalized && ownerImages.length > 0 && !selectedFile;
 
   // Nếu sản phẩm không có ảnh mẫu riêng, lấy ảnh tham khảo chung của yêu cầu
   const customerImages =
@@ -140,8 +174,12 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
         .filter((img) => img?.imageUrl && !isOwnerDesignImage(img));
 
   const handleClearSelectedFile = () => {
-    setSelectedFile(null);
-    setFilePreview(null);
+    if (filePreview && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(filePreview);
+    }
+    if (onDraftChange) {
+      onDraftChange({ selectedFile: null, filePreview: null });
+    }
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -155,69 +193,18 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
     }
 
     setSubmitError('');
-    setJustSent(false);
-    setSelectedFile(file);
-    if (file.type.startsWith('image/')) {
-      const url = URL.createObjectURL(file);
-      setFilePreview(url);
-    } else {
-      setFilePreview(null);
+    if (filePreview && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(filePreview);
     }
-  };
+    const nextPreview =
+      file.type.startsWith('image/') &&
+      typeof URL !== 'undefined' &&
+      typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(file)
+        : null;
 
-  const handleSendItemDesign = async (e) => {
-    e.preventDefault();
-    if (submitLockRef.current || submitting) return;
-    if (!selectedFile && !description.trim()) {
-      toast.error('Vui lòng chọn ảnh bản vẽ kỹ thuật hoặc nhập mô tả quy cách gỗ.');
-      return;
-    }
-
-    submitLockRef.current = true;
-    setSubmitError('');
-    setSubmitting(true);
-    try {
-      const formData = new FormData();
-      if (selectedFile) {
-        formData.append('design_file', selectedFile);
-      }
-      formData.append('description', description.trim());
-      if (item.requestItemId) {
-        formData.append('request_item_id', item.requestItemId);
-      }
-
-      const res = await updateRequestDesign(requestId, formData);
-      toast.success(`Đã gửi bản thiết kế cho "${item.itemName}" sang Sales thành công!`);
-
-      const updatedItem = res?.data?.items?.find((it) =>
-        item.requestItemId
-          ? Number(it.requestItemId) === Number(item.requestItemId)
-          : it.itemName === item.itemName
-      );
-      const updatedOwnerImgs = (updatedItem?.images || []).filter(isOwnerDesignImage);
-      const newestSaved = updatedOwnerImgs[updatedOwnerImgs.length - 1] || null;
-
-      if (selectedFile && updatedOwnerImgs.length === 0 && (newestSaved?.imageUrl || filePreview)) {
-        setLastSavedFallback({
-          imageId: newestSaved?.imageId || 'local-saved',
-          imageUrl: newestSaved?.imageUrl || filePreview,
-          isOwnerDesign: true,
-        });
-      } else {
-        setLastSavedFallback(null);
-      }
-
-      setJustSent(true);
-      handleClearSelectedFile();
-
-      if (onUpdated) onUpdated(res.data);
-    } catch (err) {
-      const msg = err?.response?.data?.message || 'Lỗi khi gửi bản thiết kế cho sản phẩm này.';
-      setSubmitError(msg);
-      toast.error(msg);
-    } finally {
-      submitLockRef.current = false;
-      setSubmitting(false);
+    if (onDraftChange) {
+      onDraftChange({ selectedFile: file, filePreview: nextPreview });
     }
   };
 
@@ -230,11 +217,7 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
     try {
       const res = await deleteRequestDesignImage(requestId, imgId);
       toast.success('Đã xóa bản vẽ thiết kế khỏi hồ sơ.');
-      setLastSavedFallback(null);
-      if (ownerImages.length <= 1) {
-        setJustSent(false);
-      }
-      if (onUpdated) onUpdated(res.data);
+      if (onUpdated) await onUpdated(res?.data, { preserveDrafts: true });
     } catch (err) {
       const msg = err?.response?.data?.message || 'Lỗi khi xóa bản vẽ thiết kế.';
       setSubmitError(msg);
@@ -245,6 +228,7 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
   };
 
   const isUsingGeneral = directCustomerImages.length === 0 && customerImages.length > 0;
+  const totalOwnerAndPending = ownerImages.length + (selectedFile ? 1 : 0);
 
   return (
     <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-xs space-y-3.5 transition hover:border-amber-400">
@@ -271,9 +255,9 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
               </span>
               <span>•</span>
               <span>
-                Đơn giá dự kiến:{' '}
-                <strong className="font-mono text-amber-900">
-                  {item.unitPrice != null ? formatCurrency(item.unitPrice) : 'Chờ báo giá'}
+                {isPriceFinalized ? 'Đơn giá chốt:' : 'Đơn giá dự kiến:'}{' '}
+                <strong className={`font-mono ${Number(item.unitPrice) > 0 ? 'text-amber-900' : 'text-stone-500 font-medium'}`}>
+                  {Number(item.unitPrice) > 0 ? formatCurrency(item.unitPrice) : 'Chờ báo giá'}
                 </strong>
               </span>
             </div>
@@ -281,15 +265,19 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-center flex-wrap">
-          {itemImages.length > 0 ? (
+          {totalOwnerAndPending > 0 ? (
             <span key="item-has-images" className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 border border-emerald-200">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
-              <span>Đã có {itemImages.length} ảnh thiết kế</span>
+              <span>
+                {ownerImages.length > 0
+                  ? `Đã có ${ownerImages.length} bản vẽ`
+                  : 'Đã chọn bản vẽ chờ gửi'}
+              </span>
             </span>
           ) : (
             <span key="item-no-images" className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600 border border-stone-200">
               <Clock className="h-3.5 w-3.5 text-stone-400" />
-              <span>Chưa có ảnh</span>
+              <span>Chưa có bản vẽ</span>
             </span>
           )}
           {customerImages.length > 0 && (
@@ -366,7 +354,7 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
               borderClassName="border-amber-200 hover:border-amber-400"
               emptyText="Chưa có bản vẽ xưởng cho món này. Hãy tải ảnh bản vẽ ở biểu mẫu phía dưới."
               emptyClassName="rounded-lg border border-dashed border-amber-200 bg-amber-50/50 p-3 text-center text-[11px] text-amber-700 mt-2"
-              onDelete={handleDeleteOwnerImage}
+              onDelete={readOnly ? undefined : handleDeleteOwnerImage}
               deletingImageId={deletingImageId}
             />
           </div>
@@ -376,150 +364,277 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
         </div>
       </div>
 
-      {/* Form tải lên bản thiết kế & cập nhật mô tả kỹ thuật cho món */}
-      <form onSubmit={handleSendItemDesign} className="rounded-lg bg-stone-50 p-3.5 border border-stone-200 space-y-3">
-        <p className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
-          <FileUp className="h-4 w-4 text-stone-600" />
-          Tải ảnh bản vẽ kỹ thuật mới và cập nhật quy cách mộng/gỗ:
-        </p>
+      {/* Khối nhập bản thiết kế & mô tả kỹ thuật cho món (sẽ gửi chung qua 1 nút ở cuối) */}
+      {!readOnly && (
+        <div className="rounded-lg bg-stone-50 p-3.5 border border-stone-200 space-y-3">
+          <p className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
+            <FileUp className="h-4 w-4 text-stone-600" />
+            Tải ảnh bản vẽ kỹ thuật mới và cập nhật quy cách mộng/gỗ:
+          </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-          <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">
-              Chọn ảnh bản vẽ kỹ thuật / phối cảnh (JPG, PNG, PDF tối đa 20MB)
-            </label>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".png,.jpg,.jpeg,.webp,.pdf"
-              onChange={handleFileChange}
-              className="w-full text-xs text-stone-500 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-stone-300 file:text-xs file:font-medium file:bg-white file:text-stone-700 hover:file:bg-stone-50 cursor-pointer"
-            />
-            {filePreview && (
-              <div className="mt-2 rounded-lg border border-stone-200 bg-white p-2 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] font-medium text-stone-800">Ảnh mới chuẩn bị gửi:</p>
-                  <button
-                    type="button"
-                    onClick={handleClearSelectedFile}
-                    className="text-[11px] font-medium text-stone-500 hover:text-stone-800 underline"
-                  >
-                    Bỏ chọn
-                  </button>
-                </div>
-                <img
-                  src={filePreview}
-                  alt="Preview"
-                  className="max-h-24 rounded border border-stone-200 bg-white object-contain"
-                />
-              </div>
-            )}
-            {selectedFile && !filePreview && (
-              <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-stone-600">
-                <span className="flex items-center gap-1 truncate">
-                  <ExternalLink className="h-3.5 w-3.5 text-stone-500 shrink-0" />
-                  {selectedFile.name} ({(selectedFile.size / (1024 * 1024)).toFixed(2)} MB)
-                </span>
-                <button
-                  type="button"
-                  onClick={handleClearSelectedFile}
-                  className="text-[11px] font-medium text-stone-500 hover:text-stone-800 underline shrink-0"
-                >
-                  Bỏ chọn
-                </button>
-              </div>
-            )}
-            {displaySavedImages.length > 0 && (
-              <div className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50/75 p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    {justSent
-                      ? 'Đã gửi sang Sales & lưu giữ bản vẽ:'
-                      : `Bản vẽ đã gửi sang Sales (${displaySavedImages.length}):`}
-                  </span>
-                  {latestSavedImage?.imageUrl && (
-                    <a
-                      href={latestSavedImage.imageUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[11px] font-medium text-emerald-700 hover:underline inline-flex items-center gap-0.5 shrink-0"
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+            <div>
+              <label
+                htmlFor={`design-file-${item.requestItemId || index}`}
+                className="block text-xs font-medium text-stone-700 mb-1"
+              >
+                Chọn ảnh bản vẽ kỹ thuật / phối cảnh (JPG, PNG, PDF tối đa 20MB){' '}
+                <span className="text-rose-600">*</span>
+              </label>
+              <input
+                id={`design-file-${item.requestItemId || index}`}
+                ref={fileInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,.pdf"
+                onChange={handleFileChange}
+                className="w-full text-xs text-stone-500 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-stone-300 file:text-xs file:font-medium file:bg-white file:text-stone-700 hover:file:bg-stone-50 cursor-pointer"
+              />
+              {selectedFile && (
+                <div className="mt-2 rounded-lg border border-stone-200 bg-white p-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-medium text-stone-800 truncate">
+                      Ảnh mới chuẩn bị gửi: {selectedFile.name}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleClearSelectedFile}
+                      className="text-[11px] font-medium text-stone-500 hover:text-stone-800 underline shrink-0"
                     >
-                      <ExternalLink className="h-3 w-3" /> Mở lớn
-                    </a>
+                      Bỏ chọn
+                    </button>
+                  </div>
+                  {filePreview && (
+                    <img
+                      src={filePreview}
+                      alt={`Xem trước bản vẽ ${item.itemName}`}
+                      className="h-24 w-auto max-w-full rounded border border-stone-200 object-contain"
+                    />
                   )}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {displaySavedImages.map((img, imgIdx) => {
-                    const imgId = img.imageId || img.requestImageId || imgIdx;
-                    const isPdf = isPdfDesignUrl(img.imageUrl);
-                    const isLatest = imgIdx === displaySavedImages.length - 1;
-                    return (
-                      <div
-                        key={imgId}
-                        className={`rounded-lg border bg-white p-1 ${isLatest ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-stone-200'
-                          }`}
+              )}
+              {displaySavedImages.length > 0 && (
+                <div className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50/75 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      {justSent
+                        ? 'Đã gửi sang Sales & lưu giữ bản vẽ:'
+                        : `Bản vẽ đã gửi sang Sales (${displaySavedImages.length}):`}
+                    </span>
+                    {latestSavedImage?.imageUrl && (
+                      <a
+                        href={latestSavedImage.imageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] font-medium text-emerald-700 hover:underline inline-flex items-center gap-0.5 shrink-0"
                       >
-                        <a href={img.imageUrl} target="_blank" rel="noreferrer" className="block">
-                          {isPdf ? (
-                            <div className="flex h-16 w-16 flex-col items-center justify-center rounded bg-stone-50 text-[10px] font-semibold text-stone-700">
-                              <ExternalLink className="h-4 w-4 text-rose-600 mb-1" />
-                              PDF #{imgIdx + 1}
-                            </div>
-                          ) : (
-                            <img
-                              src={img.imageUrl}
-                              alt={`Bản vẽ ${imgIdx + 1}`}
-                              className="h-16 w-16 rounded object-cover"
-                            />
+                        <ExternalLink className="h-3 w-3" /> Mở lớn
+                      </a>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {displaySavedImages.map((img, imgIdx) => {
+                      const imgId = img.imageId || img.requestImageId || imgIdx;
+                      const isPdf = isPdfDesignUrl(img.imageUrl);
+                      const isLatest = imgIdx === displaySavedImages.length - 1;
+                      return (
+                        <div
+                          key={imgId}
+                          className={`rounded-lg border bg-white p-1 ${isLatest ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-stone-200'
+                            }`}
+                        >
+                          <a href={img.imageUrl} target="_blank" rel="noreferrer" className="block">
+                            {isPdf ? (
+                              <div className="flex h-16 w-16 flex-col items-center justify-center rounded bg-stone-50 text-[10px] font-semibold text-stone-700">
+                                <ExternalLink className="h-4 w-4 text-rose-600 mb-1" />
+                                PDF #{imgIdx + 1}
+                              </div>
+                            ) : (
+                              <img
+                                src={img.imageUrl}
+                                alt={`Bản vẽ ${imgIdx + 1}`}
+                                className="h-16 w-16 rounded object-cover"
+                              />
+                            )}
+                          </a>
+                          {isLatest && (
+                            <span className="mt-0.5 block text-center text-[10px] font-semibold text-emerald-700">
+                              Mới nhất
+                            </span>
                           )}
-                        </a>
-                        {isLatest && (
-                          <span className="mt-0.5 block text-center text-[10px] font-semibold text-emerald-700">
-                            Mới nhất
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor={`item-description-${item.requestItemId || index}`}
+                className="block text-xs font-medium text-stone-700 mb-1"
+              >
+                Mô tả quy cách kỹ thuật cho món này <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                id={`item-description-${item.requestItemId || index}`}
+                rows={3}
+                maxLength={500}
+                value={description}
+                onChange={(e) => onDraftChange && onDraftChange({ description: e.target.value })}
+                placeholder="Quy cách kích thước chi tiết, loại gỗ tự nhiên, độ ẩm tiêu chuẩn, kết cấu mộng âm dương, màu sơn PU..."
+                className="w-full rounded-lg border border-stone-300 bg-white p-2 text-xs text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+              />
+            </div>
+          </div>
+
+          {submitError && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{submitError}</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Dialog xác nhận Hủy yêu cầu khách hàng ──────────────────
+function CancelRequestConfirmDialog({ request, loading, onConfirm, onClose }) {
+  const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    setReason('');
+  }, [request?.requestId]);
+
+  useEffect(() => {
+    if (!request) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !loading) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [request, loading, onClose]);
+
+  if (!request) return null;
+
+  const hasDraftContract = ['DRAFT', 'CONTRACT_CREATED'].includes(request.status);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (loading) return;
+    onConfirm(reason);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !loading) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cancel-request-dialog-title"
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="relative w-full max-w-md rounded-xl bg-white shadow-xl border border-stone-200 overflow-hidden"
+      >
+        <div className="flex items-start justify-between border-b border-stone-200 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="rounded-full bg-rose-100 p-2 text-rose-700 shrink-0">
+              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h2
+                id="cancel-request-dialog-title"
+                className="text-base font-bold text-stone-900"
+              >
+                Xác nhận hủy yêu cầu khách hàng
+              </h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Mã yêu cầu:{' '}
+                <span className="font-mono font-semibold text-amber-900">
+                  #{request.requestCode}
+                </span>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+            aria-label="Đóng hộp thoại hủy yêu cầu"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4 text-xs">
+          <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3.5 space-y-1.5 text-stone-700">
+            <p>
+              Bạn có chắc chắn muốn hủy yêu cầu{' '}
+              <strong className="font-mono text-rose-800">{request.requestCode}</strong> của khách hàng{' '}
+              <strong className="text-stone-900">
+                {request.customerName || request.contactName || 'khách vãng lai'}
+              </strong>
+              ?
+            </p>
+            <p className="text-stone-600">
+              {hasDraftContract
+                ? 'Yêu cầu và hợp đồng nháp liên kết (chưa ký) sẽ chuyển sang trạng thái Đã hủy và không thể hoàn tác.'
+                : 'Trạng thái yêu cầu sẽ chuyển sang Đã hủy và không thể hoàn tác.'}
+            </p>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">
-              Mô tả quy cách kỹ thuật cho món này
+            <label
+              htmlFor="cancel-request-reason"
+              className="block text-xs font-semibold text-stone-700 mb-1.5"
+            >
+              Lý do hủy yêu cầu (không bắt buộc)
             </label>
             <textarea
+              id="cancel-request-reason"
               rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Quy cách kích thước chi tiết, loại gỗ tự nhiên, độ ẩm tiêu chuẩn, kết cấu mộng âm dương, màu sơn PU..."
-              className="w-full rounded-lg border border-stone-300 p-2 text-xs text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              disabled={loading}
+              placeholder="Ví dụ: Khách hàng thay đổi nhu cầu hoặc xưởng không đáp ứng quy cách..."
+              className="w-full rounded-lg border border-stone-300 p-2.5 text-xs text-stone-900 placeholder:text-stone-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 disabled:bg-stone-50"
             />
+            <div className="mt-1 text-right text-[11px] font-mono text-stone-400">
+              {reason.length}/500
+            </div>
           </div>
         </div>
 
-        {submitError && (
-          <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            <span>{submitError}</span>
-          </div>
-        )}
-
-        <div className="flex justify-end pt-1">
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-stone-200 bg-stone-50 px-6 py-3.5">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 transition hover:bg-stone-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+          >
+            Không hủy
+          </button>
           <button
             type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-950 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
           >
-            {submitting ? (
+            {loading ? (
               <RotateCw className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Send className="h-3.5 w-3.5" />
+              <Ban className="h-3.5 w-3.5" />
             )}
-            <span>{submitting ? 'Đang gửi...' : 'Gửi bản thiết kế sang Sales'}</span>
+            <span>{loading ? 'Đang hủy...' : 'Xác nhận hủy'}</span>
           </button>
         </div>
       </form>
@@ -527,18 +642,497 @@ function ItemDesignCard({ item, index, requestId, generalImages = [], onUpdated 
   );
 }
 
+// ─── Khối Chốt Giá Cuối Cùng & Nút Gửi Duy Nhất Sang Sales ────
+function FinalQuoteSection({
+  detail,
+  requestId,
+  designDrafts = {},
+  onUpdated,
+}) {
+  const items = detail?.items || [];
+  const isLocked = QUOTE_LOCKED_STATUSES.includes(detail?.status);
+  const isFinalized = Boolean(
+    detail?.quotedAt || FINALIZED_QUOTE_STATUSES.includes(detail?.status)
+  );
+
+  const buildInitialPrices = useCallback((itemList) => {
+    const map = {};
+    (itemList || []).forEach((it, idx) => {
+      const key = String(it.requestItemId || idx);
+      const val = Number(it.unitPrice);
+      map[key] = Number.isFinite(val) && val > 0 ? String(Math.round(val)) : '';
+    });
+    return map;
+  }, []);
+
+  const [pricesByItem, setPricesByItem] = useState(() => buildInitialPrices(items));
+  const [note, setNote] = useState(detail?.staffNote || '');
+  const [submitting, setSubmitting] = useState(false);
+  const [quoteError, setQuoteError] = useState('');
+
+  useEffect(() => {
+    setPricesByItem(buildInitialPrices(detail?.items || []));
+    setNote(detail?.staffNote || '');
+    setQuoteError('');
+  }, [detail?.requestId, detail?.status, detail?.quotedAt, detail?.quotedPrice, detail?.staffNote, buildInitialPrices]);
+
+  const computedTotal = useMemo(() => {
+    return items.reduce((sum, it, idx) => {
+      const key = String(it.requestItemId || idx);
+      const raw = pricesByItem[key];
+      const price = raw !== undefined && raw !== '' ? Math.max(0, Number(raw) || 0) : 0;
+      const qty = Math.max(1, Number(it.quantity) || 1);
+      return sum + Math.round(price) * qty;
+    }, 0);
+  }, [items, pricesByItem]);
+
+  const displayFinalTotal =
+    isLocked && Number(detail?.quotedPrice) > 0
+      ? Number(detail.quotedPrice)
+      : computedTotal;
+
+  const completeness = useMemo(() => {
+    if (items.length === 0) {
+      return { totalCount: 0, completeCount: 0, missingItems: [], allComplete: false };
+    }
+    const missingItems = [];
+    let completeCount = 0;
+
+    items.forEach((it, idx) => {
+      const key = String(it.requestItemId || idx);
+      const savedDesignCount = (it.images || []).filter((img) => isOwnerDesignImage(img)).length;
+      const stagedFile = designDrafts[key]?.selectedFile;
+      const hasDrawing = savedDesignCount > 0 || Boolean(stagedFile);
+      const descVal = designDrafts[key]?.description ?? it.description ?? '';
+      const hasDescription = Boolean(String(descVal).trim());
+      const parsedPrice = Number(pricesByItem[key]);
+      const hasPrice = Number.isFinite(parsedPrice) && parsedPrice > 0;
+
+      const missing = [];
+      if (!hasDrawing) missing.push('bản vẽ');
+      if (!hasDescription) missing.push('mô tả quy cách');
+      if (!hasPrice) missing.push('đơn giá');
+
+      if (missing.length === 0) {
+        completeCount += 1;
+      } else {
+        missingItems.push({ index: idx + 1, itemName: it.itemName, missing });
+      }
+    });
+
+    return {
+      totalCount: items.length,
+      completeCount,
+      missingItems,
+      allComplete: completeCount === items.length,
+    };
+  }, [items, designDrafts, pricesByItem]);
+
+  const isSentToSales = Boolean(
+    detail && (detail.status === 'CONFIRMED' || (detail.quotedAt && completeness.totalCount > 0))
+  );
+
+  const handlePriceChange = (requestItemId, value) => {
+    setQuoteError('');
+    setPricesByItem((prev) => ({
+      ...prev,
+      [String(requestItemId)]: value,
+    }));
+  };
+
+  const handleSubmitQuote = async (e) => {
+    e.preventDefault();
+    if (submitting || isLocked) return;
+
+    if (!completeness.allComplete) {
+      const first = completeness.missingItems[0];
+      const msg = first
+        ? `Vui lòng điền đủ thông tin trước khi gửi (${first.itemName}: thiếu ${first.missing.join(', ')}).`
+        : 'Vui lòng điền đầy đủ bản vẽ, quy cách và đơn giá cho tất cả sản phẩm.';
+      setQuoteError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    const payloadItems = [];
+    const fileItemIds = [];
+    const filesToUpload = [];
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const key = String(it.requestItemId || i);
+      const raw = pricesByItem[key];
+      const parsed = Number(raw);
+      if (raw === undefined || raw === '' || !Number.isFinite(parsed) || parsed <= 0) {
+        const msg = `Vui lòng nhập đơn giá chốt (> 0 VNĐ) cho "${it.itemName}".`;
+        setQuoteError(msg);
+        toast.error(msg);
+        return;
+      }
+      if (Math.round(parsed) > 2000000000) {
+        const msg = `Đơn giá chốt cho "${it.itemName}" vượt quá giới hạn 2.000.000.000 VNĐ.`;
+        setQuoteError(msg);
+        toast.error(msg);
+        return;
+      }
+
+      const desc = String(designDrafts[key]?.description ?? it.description ?? '').trim();
+      payloadItems.push({
+        requestItemId: it.requestItemId,
+        description: desc,
+        unitPrice: Math.round(parsed),
+      });
+
+      const stagedFile = designDrafts[key]?.selectedFile;
+      if (stagedFile) {
+        filesToUpload.push(stagedFile);
+        fileItemIds.push(it.requestItemId);
+      }
+    }
+
+    const formData = new FormData();
+    formData.append('items', JSON.stringify(payloadItems));
+    formData.append('note', note.trim());
+    if (filesToUpload.length > 0) {
+      formData.append('file_item_ids', JSON.stringify(fileItemIds));
+      filesToUpload.forEach((file) => {
+        formData.append('design_files', file);
+      });
+    }
+
+    setSubmitting(true);
+    setQuoteError('');
+    try {
+      const res = await submitRequestDesignAndQuote(requestId, formData);
+      toast.success(
+        isSentToSales
+          ? `Đã cập nhật thiết kế & giá chốt cho #${detail.requestCode}.`
+          : `Đã gửi thiết kế & chốt giá cho #${detail.requestCode} sang Sales thành công!`
+      );
+      if (onUpdated) await onUpdated(res?.data, { preserveDrafts: false });
+    } catch (err) {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        'Không thể gửi thiết kế và chốt giá cho yêu cầu.';
+      setQuoteError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmitQuote}
+      className="rounded-lg border border-stone-200 bg-white p-4 space-y-3.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-2.5">
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-800 flex items-center gap-1.5">
+            <DollarSign className="h-4 w-4 text-amber-800" aria-hidden="true" />
+            Chốt giá cuối cùng sau khi làm việc với khách
+          </h3>
+          {(detail?.budgetMin || detail?.budgetMax) && (
+            <p className="mt-1 text-[11px] text-stone-500">
+              Ngân sách khách dự kiến:{' '}
+              <span className="font-mono font-semibold text-stone-700">
+                {detail.budgetMin && detail.budgetMax
+                  ? `${formatCurrency(detail.budgetMin)} – ${formatCurrency(detail.budgetMax)}`
+                  : detail.budgetMin
+                    ? `Từ ${formatCurrency(detail.budgetMin)}`
+                    : `Đến ${formatCurrency(detail.budgetMax)}`}
+              </span>
+            </p>
+          )}
+        </div>
+
+        {isSentToSales ? (
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+            <span>
+              {detail?.quotedAt
+                ? `Đã gửi sang Sales lúc ${formatDateTime(detail.quotedAt)}`
+                : 'Đã gửi thiết kế & chốt giá sang Sales'}
+            </span>
+          </span>
+        ) : completeness.allComplete ? (
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+            <span>Đủ thông tin — Sẵn sàng gửi sang Sales</span>
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+            <Clock className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
+            <span>Chưa gửi sang Sales ({completeness.completeCount}/{completeness.totalCount} món đủ)</span>
+          </span>
+        )}
+      </div>
+
+      {!isLocked && completeness.totalCount > 0 && (
+        completeness.allComplete ? (
+          <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+            <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" aria-hidden="true" />
+            <span>
+              Đã điền đủ bản vẽ, quy cách và đơn giá cho{' '}
+              <strong>
+                {completeness.completeCount}/{completeness.totalCount}
+              </strong>{' '}
+              sản phẩm — Sẵn sàng gửi sang Sales.
+            </span>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 space-y-1">
+            <p className="font-semibold flex items-center gap-1.5">
+              <AlertCircle className="h-4 w-4 text-amber-700 shrink-0" aria-hidden="true" />
+              <span>
+                Cần điền đủ bản vẽ, quy cách và đơn giá cho tất cả sản phẩm trước khi gửi (
+                {completeness.completeCount}/{completeness.totalCount} đạt):
+              </span>
+            </p>
+            <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
+              {completeness.missingItems.map((mi) => (
+                <li key={mi.index}>
+                  <span className="font-medium">
+                    #{mi.index} {mi.itemName}:
+                  </span>{' '}
+                  thiếu {mi.missing.join(', ')}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      )}
+
+      {items.length > 0 ? (
+        <div className="overflow-x-auto rounded-lg border border-stone-200">
+          <table className="min-w-full divide-y divide-stone-200 text-xs">
+            <thead className="bg-stone-50 text-stone-600">
+              <tr>
+                <th scope="col" className="px-3 py-2 text-left font-semibold">
+                  Sản phẩm
+                </th>
+                <th scope="col" className="px-3 py-2 text-center font-semibold w-16">
+                  SL
+                </th>
+                <th scope="col" className="px-3 py-2 text-right font-semibold w-48">
+                  Đơn giá chốt (VNĐ) <span className="text-rose-600">*</span>
+                </th>
+                <th scope="col" className="px-3 py-2 text-right font-semibold w-36">
+                  Thành tiền
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100 bg-white">
+              {items.map((it, idx) => {
+                const key = String(it.requestItemId || idx);
+                const qty = Math.max(1, Number(it.quantity) || 1);
+                const rawVal = pricesByItem[key] ?? '';
+                const numericVal = rawVal !== '' ? Math.max(0, Number(rawVal) || 0) : 0;
+                const lineSubtotal = Math.round(numericVal) * qty;
+                const initialEstimate = Number(it.unitPrice) || 0;
+
+                return (
+                  <tr key={it.requestItemId || idx}>
+                    <td className="px-3 py-2.5 align-top">
+                      <p className="font-medium text-stone-900">{it.itemName}</p>
+                      {!isFinalized && initialEstimate > 0 && (
+                        <p className="mt-0.5 text-[11px] text-stone-500">
+                          Tạm tính ban đầu:{' '}
+                          <span className="font-mono">{formatCurrency(initialEstimate)}</span>
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-center align-top font-mono font-semibold text-stone-800">
+                      {qty}
+                    </td>
+                    <td className="px-3 py-2.5 text-right align-top">
+                      {isLocked ? (
+                        <span className="font-mono font-semibold text-stone-900">
+                          {numericVal > 0 ? formatCurrency(numericVal) : '—'}
+                        </span>
+                      ) : (
+                        <>
+                          <label htmlFor={`quote-unit-price-${key}`} className="sr-only">
+                            Đơn giá chốt cho {it.itemName}
+                          </label>
+                          <input
+                            id={`quote-unit-price-${key}`}
+                            type="number"
+                            min="0"
+                            step="50000"
+                            value={rawVal}
+                            onChange={(e) => handlePriceChange(it.requestItemId || idx, e.target.value)}
+                            placeholder="Nhập đơn giá"
+                            className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs text-stone-900 placeholder:text-stone-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+                          />
+                        </>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right align-top font-mono font-semibold text-stone-900">
+                      {lineSubtotal > 0 ? formatCurrency(lineSubtotal) : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {!isLocked ? (
+        <div>
+          <label htmlFor="quote-staff-note" className="block text-xs font-medium text-stone-700 mb-1">
+            Ghi chú chốt giá với khách hàng (tùy chọn)
+          </label>
+          <textarea
+            id="quote-staff-note"
+            rows={2}
+            maxLength={500}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Ví dụ: Đã trao đổi và thống nhất với khách về loại gỗ, phụ kiện và giá hoàn thiện cuối cùng."
+            className="w-full rounded-lg border border-stone-300 p-2 text-xs text-stone-900 placeholder:text-stone-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+          />
+        </div>
+      ) : (
+        detail?.staffNote && (
+          <div className="rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-xs text-stone-700">
+            <span className="font-semibold text-stone-800 block mb-0.5">Ghi chú chốt giá:</span>
+            <p className="whitespace-pre-line">{detail.staffNote}</p>
+          </div>
+        )
+      )}
+
+      {quoteError && (
+        <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{quoteError}</span>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-2.5">
+        <div className="flex items-baseline gap-2">
+          <span className="text-xs font-semibold text-stone-700">Tổng giá chốt cuối cùng:</span>
+          <span className="font-mono text-sm font-bold text-amber-900">
+            {displayFinalTotal > 0 ? formatCurrency(displayFinalTotal) : 'Chưa chốt'}
+          </span>
+        </div>
+
+        {isLocked ? (
+          <span className="text-[11px] font-medium text-stone-500">
+            {['CONVERTED', 'DRAFT', 'CONTRACT_CREATED'].includes(detail?.status)
+              ? 'Giá chốt đã được khóa theo hợp đồng.'
+              : 'Yêu cầu đã kết thúc, không thể cập nhật giá.'}
+          </span>
+        ) : (
+          <button
+            type="submit"
+            disabled={submitting || !completeness.allComplete}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-amber-950 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
+          >
+            {submitting ? (
+              <RotateCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>
+              {submitting
+                ? 'Đang gửi...'
+                : isSentToSales
+                  ? 'Cập nhật thiết kế & Giá chốt'
+                  : 'Gửi thiết kế & Chốt giá sang Sales'}
+            </span>
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
 // ─── Detail Modal (Quản lý bản thiết kế từng sản phẩm) ─────────
-function RequestDetailModal({ requestId, onClose, onUpdated }) {
+function RequestDetailModal({
+  requestId,
+  refreshKey = 0,
+  disableEscape = false,
+  onClose,
+  onUpdated,
+  onCancelRequest,
+}) {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [designDrafts, setDesignDrafts] = useState({});
+
+  const revokeDraftPreviews = useCallback((drafts) => {
+    if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
+    Object.values(drafts || {}).forEach((entry) => {
+      if (entry?.filePreview) URL.revokeObjectURL(entry.filePreview);
+    });
+  }, []);
+
+  const syncDesignDrafts = useCallback(
+    (reqData, { preserveDrafts = false } = {}) => {
+      if (!reqData) return;
+      setDesignDrafts((prev) => {
+        if (!preserveDrafts) {
+          revokeDraftPreviews(prev);
+        }
+        const next = {};
+        (reqData.items || []).forEach((it, idx) => {
+          const key = String(it.requestItemId || idx);
+          if (preserveDrafts && prev[key]) {
+            next[key] = prev[key];
+          } else {
+            next[key] = {
+              description: it.description || '',
+              selectedFile: null,
+              filePreview: null,
+            };
+          }
+        });
+        return next;
+      });
+    },
+    [revokeDraftPreviews]
+  );
+
+  const handleDraftChange = useCallback((itemKey, patch) => {
+    setDesignDrafts((prev) => ({
+      ...prev,
+      [itemKey]: {
+        description: '',
+        selectedFile: null,
+        filePreview: null,
+        ...(prev[itemKey] || {}),
+        ...patch,
+      },
+    }));
+  }, []);
+
+  const refreshDetailSilently = useCallback(
+    async ({ preserveDrafts = false } = {}) => {
+      try {
+        const res = await getRequestById(requestId);
+        if (res?.data) {
+          setDetail(res.data);
+          syncDesignDrafts(res.data, { preserveDrafts });
+        }
+      } catch {
+        // Giữ nguyên state hiện tại nếu tải lại ngầm thất bại
+      }
+    },
+    [requestId, syncDesignDrafts]
+  );
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     (async () => {
       try {
         const res = await getRequestById(requestId);
         if (!cancelled) {
           setDetail(res.data);
+          syncDesignDrafts(res.data, { preserveDrafts: false });
         }
       } catch {
         if (!cancelled) toast.error('Không tải được chi tiết yêu cầu.');
@@ -549,10 +1143,11 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
     return () => {
       cancelled = true;
     };
-  }, [requestId]);
+  }, [requestId, refreshKey, syncDesignDrafts]);
 
   // Phím tắt Esc đóng Modal
   useEffect(() => {
+    if (disableEscape) return undefined;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         onClose();
@@ -560,15 +1155,13 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [disableEscape, onClose]);
 
-  const totalDesignImages = useMemo(() => {
-    if (!detail) return 0;
-    return (detail.items || []).reduce(
-      (sum, it) => sum + (it.images?.length || 0),
-      0
-    );
-  }, [detail]);
+  const totalOwnerDesignImages = useMemo(() => countOwnerDesignImages(detail), [detail]);
+
+  const isPriceFinalized = Boolean(
+    detail && (detail.quotedAt || FINALIZED_QUOTE_STATUSES.includes(detail.status))
+  );
 
   return (
     <div
@@ -620,6 +1213,32 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
                   Ngày gửi: <span className="font-semibold text-stone-800">{formatDateTime(detail.createdAt || detail.createdate)}</span>
                 </div>
               </div>
+
+              {/* Thông báo khi yêu cầu đã hủy hoặc bị từ chối */}
+              {(detail.status === 'CANCELLED' || detail.status === 'REJECTED') && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3.5 space-y-1 text-xs text-rose-800">
+                  <p className="font-semibold text-rose-900 flex items-center gap-1.5">
+                    {detail.status === 'CANCELLED' ? (
+                      <Ban className="h-4 w-4 text-rose-700 shrink-0" />
+                    ) : (
+                      <XCircle className="h-4 w-4 text-rose-700 shrink-0" />
+                    )}
+                    <span>
+                      {detail.status === 'CANCELLED'
+                        ? 'Yêu cầu khách hàng này đã bị hủy.'
+                        : 'Yêu cầu khách hàng này đã bị từ chối.'}
+                    </span>
+                  </p>
+                  {detail.rejectReason && (
+                    <p className="pl-5 text-rose-800">
+                      <span className="font-semibold">
+                        {detail.status === 'CANCELLED' ? 'Lý do hủy:' : 'Lý do từ chối:'}
+                      </span>{' '}
+                      {detail.rejectReason}
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* Thông tin khách hàng & Yêu cầu */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -696,25 +1315,41 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
                       Hồ sơ bản vẽ kỹ thuật gửi bộ phận Sales
                     </h3>
                   </div>
-                  <DesignStatusBadge count={totalDesignImages} />
+                  <DesignStatusBadge count={totalOwnerDesignImages} />
                 </div>
 
-                {/* Danh sách từng món để gửi bản thiết kế */}
+                {/* Danh sách từng món (chỉ điền ảnh + quy cách, gửi chung qua nút bên dưới) */}
                 <div className="space-y-3.5">
                   {detail.items && detail.items.length > 0 ? (
-                    detail.items.map((item, idx) => (
-                      <ItemDesignCard
-                        key={item.requestItemId || idx}
-                        item={item}
-                        index={idx}
-                        requestId={requestId}
-                        generalImages={detail.images}
-                        onUpdated={(newData) => {
-                          if (newData) setDetail(newData);
-                          if (onUpdated) onUpdated();
-                        }}
-                      />
-                    ))
+                    detail.items.map((item, idx) => {
+                      const itemKey = String(item.requestItemId || idx);
+                      return (
+                        <ItemDesignCard
+                          key={itemKey}
+                          item={item}
+                          index={idx}
+                          requestId={requestId}
+                          generalImages={detail.images}
+                          draft={designDrafts[itemKey] || null}
+                          readOnly={QUOTE_LOCKED_STATUSES.includes(detail.status)}
+                          isPriceFinalized={isPriceFinalized}
+                          onDraftChange={(patch) => handleDraftChange(itemKey, patch)}
+                          onUpdated={async (newData, opts = {}) => {
+                            const isNormalizedDto =
+                              Boolean(newData) &&
+                              Array.isArray(newData.items) &&
+                              Boolean(newData.requestCode || newData.requestId);
+                            if (isNormalizedDto) {
+                              setDetail(newData);
+                              syncDesignDrafts(newData, { preserveDrafts: Boolean(opts.preserveDrafts) });
+                            } else {
+                              await refreshDetailSilently({ preserveDrafts: Boolean(opts.preserveDrafts) });
+                            }
+                            if (onUpdated) onUpdated();
+                          }}
+                        />
+                      );
+                    })
                   ) : (
                     <div className="rounded-lg bg-white p-4 text-center text-xs text-stone-500 border border-stone-200">
                       Yêu cầu này chưa có danh sách sản phẩm chi tiết.
@@ -722,6 +1357,26 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
                   )}
                 </div>
               </div>
+
+              {/* Khối chốt giá cuối cùng & nút gửi duy nhất sau khi làm việc với khách hàng */}
+              <FinalQuoteSection
+                detail={detail}
+                requestId={requestId}
+                designDrafts={designDrafts}
+                onUpdated={async (newData, opts = {}) => {
+                  const isNormalizedDto =
+                    Boolean(newData) &&
+                    Array.isArray(newData.items) &&
+                    Boolean(newData.requestCode || newData.requestId);
+                  if (isNormalizedDto) {
+                    setDetail(newData);
+                    syncDesignDrafts(newData, { preserveDrafts: Boolean(opts.preserveDrafts) });
+                  } else {
+                    await refreshDetailSilently({ preserveDrafts: Boolean(opts.preserveDrafts) });
+                  }
+                  if (onUpdated) onUpdated();
+                }}
+              />
 
               {/* Hợp đồng liên kết nếu đã tạo */}
               {detail.contract && (
@@ -740,7 +1395,19 @@ function RequestDetailModal({ requestId, onClose, onUpdated }) {
         </div>
 
         {/* Footer modal */}
-        <div className="flex justify-end border-t border-stone-200 bg-stone-50 px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-stone-200 bg-stone-50 px-6 py-3.5">
+          <div>
+            {detail && !TERMINAL_STATUSES.includes(detail.status) && onCancelRequest && (
+              <button
+                type="button"
+                onClick={() => onCancelRequest(detail)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
+              >
+                <Ban className="h-3.5 w-3.5" />
+                <span>Hủy yêu cầu</span>
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -777,8 +1444,11 @@ export function ManageCustomerRequestsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
-  // ── Detail modal ──
+  // ── Detail modal & Cancel dialog ──
   const [viewingId, setViewingId] = useState(null);
+  const [detailRefreshKey, setDetailRefreshKey] = useState(0);
+  const [cancellingRequest, setCancellingRequest] = useState(null);
+  const [cancelLoading, setCancelLoading] = useState(false);
 
   // ── Fetch (Cố định order_type: 'CUSTOM') ──
   const fetchRequests = useCallback(async (isRefresh = false) => {
@@ -843,7 +1513,34 @@ export function ManageCustomerRequestsPage() {
     setPage(1);
   };
 
-  // Lọc chỉ hiển thị các yêu cầu thuộc 4 trạng thái chủ xưởng quản lý
+  const handleCancelConfirm = async (reason) => {
+    if (!cancellingRequest || cancelLoading) return;
+    setCancelLoading(true);
+    try {
+      const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+      await cancelRequest(
+        cancellingRequest.requestId,
+        trimmedReason ? { reason: trimmedReason } : {}
+      );
+      toast.success(`Đã hủy yêu cầu ${cancellingRequest.requestCode} thành công.`);
+      const cancelledId = cancellingRequest.requestId;
+      setCancellingRequest(null);
+      if (viewingId === cancelledId) {
+        setDetailRefreshKey((prev) => prev + 1);
+      }
+      fetchRequests(false);
+    } catch (err) {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        'Không thể hủy yêu cầu khách hàng.';
+      toast.error(msg);
+    } finally {
+      setCancelLoading(false);
+    }
+  };
+
+  // Lọc chỉ hiển thị các yêu cầu thuộc trạng thái chủ xưởng quản lý
   const displayedRequests = useMemo(() => {
     return requests.filter((r) => OWNER_ALLOWED_STATUSES.includes(r.status));
   }, [requests]);
@@ -854,17 +1551,19 @@ export function ManageCustomerRequestsPage() {
       ['DESIGNING'].includes(r.status)
     ).length;
     const designed = displayedRequests.filter((r) =>
-      ['DESIGNED', 'CONFIRMED', 'APPROVED'].includes(r.status)
+      ['DESIGNED', 'APPROVED'].includes(r.status)
+    ).length;
+    const confirmed = displayedRequests.filter((r) =>
+      ['CONFIRMED'].includes(r.status)
     ).length;
     const draft = displayedRequests.filter((r) =>
       ['DRAFT', 'CONTRACT_CREATED'].includes(r.status)
     ).length;
     const converted = displayedRequests.filter((r) => r.status === 'CONVERTED').length;
-    const rejected = displayedRequests.filter((r) =>
-      ['REJECTED', 'CANCELLED'].includes(r.status)
-    ).length;
+    const rejected = displayedRequests.filter((r) => r.status === 'REJECTED').length;
+    const cancelled = displayedRequests.filter((r) => r.status === 'CANCELLED').length;
     const total = pagination.totalItems || displayedRequests.length;
-    return { total, designing, designed, draft, converted, rejected };
+    return { total, designing, designed, confirmed, draft, converted, rejected, cancelled };
   }, [pagination.totalItems, displayedRequests]);
 
   const activeFilterCount = useMemo(() => {
@@ -923,9 +1622,11 @@ export function ManageCustomerRequestsPage() {
             { key: 'ALL', label: 'Tất cả yêu cầu', count: stats?.total ?? 0 },
             { key: 'DESIGNING', label: 'Chờ thiết kế', count: stats?.designing ?? 0 },
             { key: 'DESIGNED', label: 'Đã có bản vẽ', count: stats?.designed ?? 0 },
+            { key: 'CONFIRMED', label: 'Đã chốt giá', count: stats?.confirmed ?? 0 },
             { key: 'DRAFT', label: 'Chờ ký hợp đồng', count: stats?.draft ?? 0 },
             { key: 'CONVERTED', label: 'Đã chuyển đơn hàng', count: stats?.converted ?? 0 },
             { key: 'REJECTED', label: 'Đã từ chối', count: stats?.rejected ?? 0 },
+            { key: 'CANCELLED', label: 'Đã hủy', count: stats?.cancelled ?? 0 },
           ].map((tab) => {
             const isActive = statusFilter === tab.key;
             return (
@@ -1051,6 +1752,7 @@ export function ManageCustomerRequestsPage() {
                 <th className="px-3 py-3">Tiêu đề đặt đóng</th>
                 <th className="px-3 py-3">Ngày gửi</th>
                 <th className="px-3 py-3 text-center">Bản thiết kế</th>
+                <th className="px-3 py-3 text-right">Giá chốt</th>
                 <th className="px-3 py-3 text-center">Trạng thái</th>
                 <th className="py-3 pl-3 pr-4 text-center sm:pr-6">Thao tác</th>
               </tr>
@@ -1059,14 +1761,14 @@ export function ManageCustomerRequestsPage() {
             <tbody className="divide-y divide-stone-100 bg-white">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center text-stone-500">
+                  <td colSpan={9} className="py-16 text-center text-stone-500">
                     <RotateCw className="mx-auto h-6 w-6 animate-spin text-stone-400 mb-2" />
                     <p className="text-xs">Đang tải danh sách yêu cầu...</p>
                   </td>
                 </tr>
               ) : displayedRequests.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center text-stone-500">
+                  <td colSpan={9} className="py-16 text-center text-stone-500">
                     <ClipboardList className="mx-auto h-10 w-10 text-stone-300 mb-2" />
                     <p className="text-sm font-semibold text-stone-800">Không tìm thấy yêu cầu đặt đóng nào</p>
                     <p className="mt-1 text-xs text-stone-500">
@@ -1120,26 +1822,43 @@ export function ManageCustomerRequestsPage() {
                         {formatDate(req.createdAt || req.createdate)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3.5 text-center">
-                        <DesignStatusBadge
-                          count={
-                            (req.images?.length || 0) +
-                            (req.items?.reduce((sum, it) => sum + (it.images?.length || 0), 0) || 0)
-                          }
-                        />
+                        <DesignStatusBadge count={countOwnerDesignImages(req)} />
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3.5 text-right">
+                        {Number(req.quotedPrice) > 0 ? (
+                          <span className="font-mono font-semibold text-emerald-800">
+                            {formatCurrency(req.quotedPrice)}
+                          </span>
+                        ) : (
+                          <span className="text-stone-400">Chưa chốt</span>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3.5 text-center">
                         <OrderRequestStatusBadge status={req.status} />
                       </td>
                       <td className="whitespace-nowrap py-3.5 pl-3 pr-4 text-center sm:pr-6">
-                        <button
-                          type="button"
-                          onClick={() => setViewingId(req.requestId)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-50 hover:text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
-                          title={`Xem chi tiết & gửi bản vẽ ${req.requestCode}`}
-                        >
-                          <Eye className="h-3.5 w-3.5 text-stone-500" />
-                          <span>Xem & Gửi thiết kế</span>
-                        </button>
+                        <div className="inline-flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setViewingId(req.requestId)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-50 hover:text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+                            title={`Xem chi tiết & gửi bản vẽ ${req.requestCode}`}
+                          >
+                            <Eye className="h-3.5 w-3.5 text-stone-500" />
+                            <span>Xem & Gửi thiết kế</span>
+                          </button>
+                          {!TERMINAL_STATUSES.includes(req.status) && (
+                            <button
+                              type="button"
+                              onClick={() => setCancellingRequest(req)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-600"
+                              title={`Hủy yêu cầu ${req.requestCode}`}
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              <span>Hủy</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1174,10 +1893,23 @@ export function ManageCustomerRequestsPage() {
       {viewingId && (
         <RequestDetailModal
           requestId={viewingId}
+          refreshKey={detailRefreshKey}
+          disableEscape={Boolean(cancellingRequest)}
           onClose={() => setViewingId(null)}
           onUpdated={() => fetchRequests(false)}
+          onCancelRequest={(reqDetail) => setCancellingRequest(reqDetail)}
         />
       )}
+
+      {/* ── 5. HỘP THOẠI XÁC NHẬN HỦY YÊU CẦU ───────────────── */}
+      <CancelRequestConfirmDialog
+        request={cancellingRequest}
+        loading={cancelLoading}
+        onConfirm={handleCancelConfirm}
+        onClose={() => {
+          if (!cancelLoading) setCancellingRequest(null);
+        }}
+      />
     </div>
   );
 }

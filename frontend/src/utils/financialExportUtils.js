@@ -46,7 +46,6 @@ export function exportFinancialToExcel(exportData = {}, startDate = '', endDate 
   csv += `Khoản phải thu (Công nợ),${metrics.receivableAmount || 0},Tiền khách còn nợ xưởng\n`;
   csv += `Tổng chi phí nhập vật tư,${metrics.totalCost || 0},Chi phí mua nguyên vật liệu từ NCC\n`;
   csv += `Lợi nhuận gộp ước tính,${metrics.grossProfit || 0},Doanh thu trừ Chi phí nhập vật tư\n`;
-  csv += `Tỷ suất lợi nhuận gộp,${metrics.profitMargin || 0}%,Lợi nhuận gộp / Tổng doanh thu\n`;
   csv += `Tổng số đơn hàng,${metrics.ordersCount || 0},Đơn hàng trong kỳ\n`;
   csv += `Đơn hàng hoàn thành,${metrics.completedOrdersCount || 0},Đã giao xong\n`;
   csv += `Tổng số phiếu nhập vật tư,${metrics.receiptsCount || 0},Phiếu nhập đã xác nhận\n\n`;

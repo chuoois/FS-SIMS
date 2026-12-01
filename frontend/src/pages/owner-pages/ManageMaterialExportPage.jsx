@@ -31,7 +31,6 @@ import {
   getMaterialExports,
   getMaterialExportSummary,
   getNextMaterialExportCode,
-  getProductionOrdersForExport,
   getMaterialExportDetail,
   createMaterialExport,
   updateMaterialExport,
@@ -80,7 +79,6 @@ export const ManageMaterialExportPage = () => {
   const [issues, setIssues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [productionOrders, setProductionOrders] = useState([]);
   const [rawMaterials, setRawMaterials] = useState([]);
 
   // Thống kê
@@ -95,7 +93,6 @@ export const ManageMaterialExportPage = () => {
   // Bộ lọc
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [productionFilter, setProductionFilter] = useState('ALL');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -122,7 +119,6 @@ export const ManageMaterialExportPage = () => {
   // Form State
   const initialForm = {
     issue_code: '',
-    production_id: '',
     issue_date: new Date().toISOString().slice(0, 10),
     status: 'DRAFT',
     note: '',
@@ -130,15 +126,11 @@ export const ManageMaterialExportPage = () => {
   };
   const [form, setForm] = useState(initialForm);
 
-  // ── Tải danh sách lệnh gia công & nguyên vật liệu ─────────
+  // ── Tải danh sách nguyên vật liệu ─────────────────────────
   const loadMetadata = async () => {
     try {
-      const [prodRes, rawRes] = await Promise.all([
-        getProductionOrdersForExport(),
-        getRawMaterials({ page: 1, limit: 100 }),
-      ]);
-      setProductionOrders(prodRes?.data || []);
-      setRawMaterials(rawRes?.data || []);
+      const rawRes = await getRawMaterials({ page: 1, limit: 100 });
+      setRawMaterials(Array.isArray(rawRes?.data) ? rawRes.data : []);
     } catch (err) {
       console.error('Lỗi khi tải metadata phiếu xuất:', err);
     }
@@ -152,8 +144,9 @@ export const ManageMaterialExportPage = () => {
   const fetchSummary = async () => {
     try {
       const res = await getMaterialExportSummary();
-      if (res?.summary) {
-        setSummary(res.summary);
+      const summaryData = res?.data || res?.summary;
+      if (summaryData) {
+        setSummary(summaryData);
       }
     } catch (err) {
       console.error('Lỗi khi tải thống kê phiếu xuất:', err);
@@ -173,23 +166,35 @@ export const ManageMaterialExportPage = () => {
         limit: pageSize,
         search: searchTerm || undefined,
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
-        production_id: productionFilter !== 'ALL' ? productionFilter : undefined,
         from_date: fromDate || undefined,
         to_date: toDate || undefined,
       };
 
       const res = await getMaterialExports(params);
-      setIssues(res?.data || []);
-      if (res?.pagination) {
-        setPagination(res.pagination);
+      const issueList = Array.isArray(res?.data) ? res.data : (res?.issues || []);
+      setIssues(issueList);
+
+      const meta = res?.meta || res?.pagination;
+      if (meta) {
+        setPagination({
+          totalItems: meta.total ?? meta.totalItems ?? 0,
+          totalPages: meta.totalPages || 1,
+          currentPage: meta.page || meta.currentPage || 1,
+          itemsPerPage: meta.limit || meta.itemsPerPage || 10,
+        });
       }
     } catch (err) {
       console.error('Lỗi khi tải danh sách phiếu xuất:', err);
-      toast.error('Không thể tải danh sách phiếu xuất kho');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể tải danh sách phiếu xuất kho';
+      toast.error(errorMsg);
     } finally {
       setLoading(false);
     }
-  }, [currentPage, pageSize, searchTerm, statusFilter, productionFilter, fromDate, toDate]);
+  }, [currentPage, pageSize, searchTerm, statusFilter, fromDate, toDate]);
 
   useEffect(() => {
     fetchIssues();
@@ -217,7 +222,6 @@ export const ManageMaterialExportPage = () => {
   const handleResetFilters = () => {
     setSearchTerm('');
     setStatusFilter('ALL');
-    setProductionFilter('ALL');
     setFromDate('');
     setToDate('');
     setCurrentPage(1);
@@ -231,9 +235,10 @@ export const ManageMaterialExportPage = () => {
     const today = new Date().toISOString().slice(0, 10);
     try {
       const nextCodeRes = await getNextMaterialExportCode(today);
+      const code = nextCodeRes?.data?.nextCode || nextCodeRes?.nextCode || '';
       setForm({
         ...initialForm,
-        issue_code: nextCodeRes?.nextCode || '',
+        issue_code: code,
         issue_date: today,
         items: [{ raw_material_id: '', quantity: 1, note: '' }],
       });
@@ -259,26 +264,30 @@ export const ManageMaterialExportPage = () => {
 
     try {
       const res = await getMaterialExportDetail(issue.issue_id);
-      const detail = res?.issue || issue;
+      const detail = res?.data || res?.issue || issue;
 
       setForm({
         issue_code: detail.issue_code || '',
-        production_id: detail.production_id || detail.production_order?.production_id || '',
         issue_date: detail.issue_date ? String(detail.issue_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
         status: detail.status || 'DRAFT',
         note: detail.note || '',
         items: (detail.items && detail.items.length > 0)
           ? detail.items.map((it) => ({
-              raw_material_id: it.raw_material_id,
-              quantity: it.quantity,
-              note: it.note || '',
-            }))
+            raw_material_id: it.raw_material_id,
+            quantity: it.quantity,
+            note: it.note || '',
+          }))
           : [{ raw_material_id: '', quantity: 1, note: '' }],
       });
       setIsDetailOpen(false);
       setIsFormOpen(true);
-    } catch {
-      toast.error('Không thể tải thông tin phiếu xuất kho để chỉnh sửa');
+    } catch (err) {
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể tải thông tin phiếu xuất kho để chỉnh sửa';
+      toast.error(errorMsg);
     }
   };
 
@@ -286,12 +295,18 @@ export const ManageMaterialExportPage = () => {
   const handleOpenDetailModal = async (issueId) => {
     try {
       const res = await getMaterialExportDetail(issueId);
-      if (res?.issue) {
-        setSelectedIssue(res.issue);
+      const detail = res?.data || res?.issue;
+      if (detail) {
+        setSelectedIssue(detail);
         setIsDetailOpen(true);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Không thể xem chi tiết phiếu xuất kho');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể xem chi tiết phiếu xuất kho';
+      toast.error(errorMsg);
     }
   };
 
@@ -304,12 +319,18 @@ export const ManageMaterialExportPage = () => {
     }
     try {
       const res = await getMaterialExportDetail(issueId);
-      if (res?.issue) {
-        setSelectedIssue(res.issue);
+      const detail = res?.data || res?.issue;
+      if (detail) {
+        setSelectedIssue(detail);
         setIsPrintOpen(true);
       }
-    } catch {
-      toast.error('Không thể tải phiếu xuất để in');
+    } catch (err) {
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể tải phiếu xuất để in';
+      toast.error(errorMsg);
     }
   };
 
@@ -393,7 +414,6 @@ export const ManageMaterialExportPage = () => {
     try {
       const submitData = {
         issue_code: form.issue_code ? form.issue_code.trim() : undefined,
-        production_id: form.production_id ? Number(form.production_id) : null,
         issue_date: form.issue_date,
         status: targetStatus || form.status || 'DRAFT',
         note: form.note || undefined,
@@ -407,10 +427,10 @@ export const ManageMaterialExportPage = () => {
       let res;
       if (formMode === 'EDIT' && editingIssueId) {
         res = await updateMaterialExport(editingIssueId, submitData);
-        toast.success(res.message || 'Cập nhật phiếu xuất kho thành công');
+        toast.success(res?.message || 'Cập nhật phiếu xuất kho thành công');
       } else {
         res = await createMaterialExport(submitData);
-        toast.success(res.message || 'Tạo phiếu xuất kho thành công');
+        toast.success(res?.message || 'Tạo phiếu xuất kho thành công');
       }
 
       setIsFormOpen(false);
@@ -418,7 +438,12 @@ export const ManageMaterialExportPage = () => {
       fetchSummary();
     } catch (err) {
       console.error('Lỗi khi lưu phiếu xuất kho:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi lưu phiếu xuất kho');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Có lỗi xảy ra khi lưu phiếu xuất kho';
+      toast.error(errorMsg);
     } finally {
       setSubmitting(false);
     }
@@ -435,14 +460,20 @@ export const ManageMaterialExportPage = () => {
     }
     try {
       const res = await confirmMaterialExport(issue.issue_id);
-      toast.success(res.message || 'Xác nhận xuất kho thành công!');
+      toast.success(res?.message || 'Xác nhận xuất kho thành công!');
       fetchIssues();
       fetchSummary();
       if (isDetailOpen && selectedIssue?.issue_id === issue.issue_id) {
-        setSelectedIssue(res.issue);
+        const detail = res?.data || res?.issue;
+        if (detail) setSelectedIssue(detail);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Không thể xác nhận phiếu xuất kho');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể xác nhận phiếu xuất kho';
+      toast.error(errorMsg);
     }
   };
 
@@ -457,13 +488,18 @@ export const ManageMaterialExportPage = () => {
     setSubmitting(true);
     try {
       const res = await deleteMaterialExport(selectedIssue.issue_id);
-      toast.success(res.message || 'Đã xóa phiếu xuất kho');
+      toast.success(res?.message || 'Đã xóa phiếu xuất kho');
       setIsDeleteOpen(false);
       fetchIssues();
       fetchSummary();
       if (isDetailOpen) setIsDetailOpen(false);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Lỗi khi xóa phiếu xuất kho');
+      const errorMsg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Lỗi khi xóa phiếu xuất kho';
+      toast.error(errorMsg);
     } finally {
       setSubmitting(false);
     }
@@ -478,7 +514,7 @@ export const ManageMaterialExportPage = () => {
             Quản Lý Phiếu Xuất Kho
           </h1>
           <p className="mt-1 text-xs text-stone-500 sm:text-sm">
-            Xuất nguyên vật liệu gỗ từ kho xưởng phục vụ cho các lệnh gia công sản xuất đồ nội thất Góc Nhà.
+            Xuất nguyên vật liệu gỗ từ kho xưởng phục vụ sản xuất đồ nội thất Góc Nhà.
           </p>
         </div>
 
@@ -587,17 +623,15 @@ export const ManageMaterialExportPage = () => {
                   setStatusFilter(tab.key);
                   setCurrentPage(1);
                 }}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${
-                  isActive
-                    ? 'bg-stone-900 text-white font-semibold'
-                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
-                }`}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${isActive
+                  ? 'bg-stone-900 text-white font-semibold'
+                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
+                  }`}
               >
                 <span>{tab.label}</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-medium ${
-                    isActive ? 'bg-stone-700 text-white' : 'bg-stone-200 text-stone-700'
-                  }`}
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-medium ${isActive ? 'bg-stone-700 text-white' : 'bg-stone-200 text-stone-700'
+                    }`}
                 >
                   {tab.count}
                 </span>
@@ -636,28 +670,8 @@ export const ManageMaterialExportPage = () => {
             )}
           </div>
 
-          {/* Lọc Lệnh gia công */}
-          <div className="w-full lg:w-60 shrink-0">
-            <select
-              aria-label="Lọc theo lệnh gia công"
-              value={productionFilter}
-              onChange={(e) => {
-                setProductionFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full rounded-lg border border-stone-300 bg-white py-2 px-3 text-xs text-stone-700 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
-            >
-              <option value="ALL">Tất cả lệnh gia công</option>
-              {productionOrders.map((ord) => (
-                <option key={ord.production_id} value={ord.production_id}>
-                  {ord.production_code} ({ord.production_type})
-                </option>
-              ))}
-            </select>
-          </div>
-
           {/* Nút Đặt lại bộ lọc */}
-          {(searchTerm || statusFilter !== 'ALL' || productionFilter !== 'ALL' || fromDate || toDate) && (
+          {(searchTerm || statusFilter !== 'ALL' || fromDate || toDate) && (
             <button
               type="button"
               onClick={handleResetFilters}
@@ -711,7 +725,6 @@ export const ManageMaterialExportPage = () => {
               <tr>
                 <th className="py-3 pl-4 pr-3 sm:pl-6">Mã phiếu</th>
                 <th className="px-3 py-3">Ngày xuất</th>
-                <th className="px-3 py-3">Lệnh gia công</th>
                 <th className="px-3 py-3">Người xuất kho</th>
                 <th className="px-3 py-3 text-center">Số mặt hàng</th>
                 <th className="px-3 py-3 text-center">Tổng SL xuất</th>
@@ -723,7 +736,7 @@ export const ManageMaterialExportPage = () => {
             <tbody className="divide-y divide-stone-100 bg-white">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-stone-500">
+                  <td colSpan={7} className="py-12 text-center text-stone-500">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RotateCw className="h-5 w-5 animate-spin text-amber-700" />
                       <span>Đang tải danh sách phiếu xuất kho...</span>
@@ -732,7 +745,7 @@ export const ManageMaterialExportPage = () => {
                 </tr>
               ) : issues.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-stone-500">
+                  <td colSpan={7} className="py-12 text-center text-stone-500">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <FileText className="h-9 w-9 text-stone-300" />
                       <p className="font-semibold text-stone-700 text-sm">Không tìm thấy phiếu xuất kho nào</p>
@@ -764,14 +777,6 @@ export const ManageMaterialExportPage = () => {
                     {/* Ngày xuất */}
                     <td className="whitespace-nowrap px-3 py-3 text-stone-600">
                       {formatDate(issue.issue_date)}
-                    </td>
-
-                    {/* Lệnh gia công */}
-                    <td className="px-3 py-3">
-                      <div className="font-medium text-stone-800">{issue.production_code || '—'}</div>
-                      {issue.production_type && (
-                        <div className="text-[11px] text-stone-400">Loại: {issue.production_type}</div>
-                      )}
                     </td>
 
                     {/* Người xuất */}
@@ -898,8 +903,8 @@ export const ManageMaterialExportPage = () => {
                   </h3>
                   <p className="text-xs text-stone-500">
                     {formMode === 'EDIT'
-                      ? 'Cập nhật danh sách nguyên vật liệu xuất cho lệnh gia công khi còn ở trạng thái nháp'
-                      : 'Chọn lệnh gia công và chỉ định số lượng nguyên vật liệu xuất khỏi kho xưởng'}
+                      ? 'Cập nhật danh sách nguyên vật liệu xuất kho khi còn ở trạng thái nháp'
+                      : 'Chỉ định số lượng nguyên vật liệu xuất khỏi kho xưởng'}
                   </p>
                 </div>
               </div>
@@ -928,9 +933,8 @@ export const ManageMaterialExportPage = () => {
                     value={form.issue_code}
                     onChange={(e) => setForm({ ...form, issue_code: e.target.value })}
                     placeholder="Tự động sinh hoặc nhập mã..."
-                    className={`mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-xs uppercase font-mono text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900 ${
-                      formMode === 'EDIT' ? 'bg-stone-100 text-stone-500 cursor-not-allowed' : 'bg-white'
-                    }`}
+                    className={`mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-xs uppercase font-mono text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900 ${formMode === 'EDIT' ? 'bg-stone-100 text-stone-500 cursor-not-allowed' : 'bg-white'
+                      }`}
                   />
                   <p className="mt-1 text-[11px] text-stone-400">Ví dụ: EXP-20261027-0001</p>
                 </div>
@@ -1040,11 +1044,10 @@ export const ManageMaterialExportPage = () => {
                             {/* Tồn kho hiện có */}
                             <td className="px-2 py-2 text-center font-semibold">
                               <span
-                                className={`rounded px-2 py-0.5 text-xs font-mono ${
-                                  stock <= 0
-                                    ? 'bg-rose-100 text-rose-700'
-                                    : 'bg-stone-100 text-stone-700'
-                                }`}
+                                className={`rounded px-2 py-0.5 text-xs font-mono ${stock <= 0
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : 'bg-stone-100 text-stone-700'
+                                  }`}
                               >
                                 {selectedRaw ? `${stock} ${selectedRaw.unit || ''}` : '—'}
                               </span>
@@ -1058,11 +1061,10 @@ export const ManageMaterialExportPage = () => {
                                 min="1"
                                 value={row.quantity}
                                 onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
-                                className={`w-full rounded-lg border py-1.5 px-2 text-center text-xs font-semibold font-mono focus-visible:outline-none focus-visible:ring-1 ${
-                                  isOverStock && selectedRaw
-                                    ? 'border-rose-500 bg-rose-50 text-rose-700 focus-visible:ring-rose-600'
-                                    : 'border-stone-300 text-stone-900 focus-visible:ring-stone-900'
-                                }`}
+                                className={`w-full rounded-lg border py-1.5 px-2 text-center text-xs font-semibold font-mono focus-visible:outline-none focus-visible:ring-1 ${isOverStock && selectedRaw
+                                  ? 'border-rose-500 bg-rose-50 text-rose-700 focus-visible:ring-rose-600'
+                                  : 'border-stone-300 text-stone-900 focus-visible:ring-stone-900'
+                                  }`}
                               />
                               {isOverStock && selectedRaw && (
                                 <p className="mt-0.5 text-[10px] text-rose-600">Vượt tồn kho!</p>
@@ -1131,8 +1133,8 @@ export const ManageMaterialExportPage = () => {
                   {submitting
                     ? 'Đang lưu...'
                     : formMode === 'EDIT'
-                    ? 'Lưu thay đổi (Nháp)'
-                    : 'Lưu nháp (DRAFT)'}
+                      ? 'Lưu thay đổi (Nháp)'
+                      : 'Lưu nháp (DRAFT)'}
                 </button>
 
                 <button
@@ -1185,70 +1187,31 @@ export const ManageMaterialExportPage = () => {
 
             {/* Body */}
             <div className="max-h-[75vh] overflow-y-auto p-6 space-y-5">
-              {/* Thẻ thông tin Lệnh gia công & Người xuất */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* Lệnh gia công */}
-                <div className="rounded-xl border border-stone-200 bg-stone-50/50 p-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-stone-500">
-                    <Hammer className="h-4 w-4 text-amber-900" />
-                    <span>Lệnh Gia Công Sản Xuất</span>
-                  </div>
-                  <div className="mt-2.5 space-y-1 text-xs text-stone-700">
-                    {selectedIssue.production_order ? (
-                      <>
-                        <h4 className="text-sm font-bold font-mono text-stone-900">
-                          {selectedIssue.production_order.production_code || '—'}
-                        </h4>
-                        <p>
-                          <span className="font-semibold text-stone-600">Loại gia công:</span>{' '}
-                          {selectedIssue.production_order.production_type === 'CUSTOM'
-                            ? 'Gia công theo đơn riêng (CUSTOM)'
-                            : 'Sản xuất hàng lưu kho (STOCK)'}
-                        </p>
-                        <p>
-                          <span className="font-semibold text-stone-600">Trạng thái lệnh:</span>{' '}
-                          {selectedIssue.production_order.status || '—'}
-                        </p>
-                        {selectedIssue.production_order.planned_start && (
-                          <p>
-                            <span className="font-semibold text-stone-600">Kế hoạch:</span>{' '}
-                            {formatDate(selectedIssue.production_order.planned_start)} đến{' '}
-                            {formatDate(selectedIssue.production_order.planned_end)}
-                          </p>
-                        )}
-                      </>
-                    ) : (
-                      <p className="text-stone-400 italic">Không gắn với lệnh gia công nào</p>
-                    )}
-                  </div>
+              {/* Thẻ thông tin xuất kho */}
+              <div className="rounded-xl border border-stone-200 bg-stone-50/50 p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-stone-500">
+                  <Package className="h-4 w-4 text-amber-900" />
+                  <span>Thông Tin Xuất Kho</span>
                 </div>
-
-                {/* Thông tin xuất kho */}
-                <div className="rounded-xl border border-stone-200 bg-stone-50/50 p-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-stone-500">
-                    <Package className="h-4 w-4 text-amber-900" />
-                    <span>Thông Tin Xuất Kho</span>
-                  </div>
-                  <div className="mt-2.5 space-y-1 text-xs text-stone-700">
-                    <p>
-                      <span className="font-semibold text-stone-600">Người xuất kho:</span>{' '}
-                      {selectedIssue.issuer?.full_name || 'Chưa phân công'}
-                    </p>
-                    <p>
-                      <span className="font-semibold text-stone-600">Email:</span>{' '}
-                      {selectedIssue.issuer?.email || '—'}
-                    </p>
-                    <p>
-                      <span className="font-semibold text-stone-600">Người lập phiếu:</span>{' '}
-                      {selectedIssue.createby || '—'}
-                    </p>
-                    {selectedIssue.note && (
-                      <p className="mt-2 rounded bg-amber-50/70 p-2 text-amber-900 border border-amber-200/50">
-                        <span className="font-semibold">Ghi chú:</span> {selectedIssue.note}
-                      </p>
-                    )}
-                  </div>
+                <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-stone-700">
+                  <p>
+                    <span className="font-semibold text-stone-600">Người xuất kho:</span>{' '}
+                    {selectedIssue.issuer?.full_name || 'Chưa phân công'}
+                  </p>
+                  <p>
+                    <span className="font-semibold text-stone-600">Email:</span>{' '}
+                    {selectedIssue.issuer?.email || '—'}
+                  </p>
+                  <p>
+                    <span className="font-semibold text-stone-600">Người lập phiếu:</span>{' '}
+                    {selectedIssue.createby || '—'}
+                  </p>
                 </div>
+                {selectedIssue.note && (
+                  <p className="mt-3 rounded bg-amber-50/70 p-2 text-amber-900 border border-amber-200/50 text-xs">
+                    <span className="font-semibold">Ghi chú:</span> {selectedIssue.note}
+                  </p>
+                )}
               </div>
 
               {/* Bảng chi tiết mặt hàng */}
@@ -1440,18 +1403,6 @@ export const ManageMaterialExportPage = () => {
 
               {/* Thông tin phiếu */}
               <div className="grid grid-cols-2 gap-y-2 text-xs text-stone-800 mb-6">
-                <div>
-                  <span className="font-semibold text-stone-700">Lệnh gia công:</span>{' '}
-                  <span className="font-bold font-mono">{selectedIssue.production_order?.production_code || '—'}</span>
-                </div>
-                <div>
-                  <span className="font-semibold text-stone-700">Loại sản xuất:</span>{' '}
-                  {selectedIssue.production_order
-                    ? selectedIssue.production_order.production_type === 'CUSTOM'
-                      ? 'Gia công theo đơn riêng'
-                      : 'Sản xuất hàng kho'
-                    : 'Xuất kho trực tiếp'}
-                </div>
                 <div>
                   <span className="font-semibold text-stone-700">Thủ kho xuất:</span>{' '}
                   <span className="font-semibold">{selectedIssue.issuer?.full_name || '—'}</span>

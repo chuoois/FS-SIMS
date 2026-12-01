@@ -32,6 +32,11 @@ export const ORDER_REQUEST_STATUS_MAP = {
     icon: Clock,
     className: 'bg-amber-50 text-amber-800 border-amber-200',
   },
+  DRAFT: {
+    label: 'Chờ ký hợp đồng',
+    icon: Clock,
+    className: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
   DESIGNING: {
     label: 'Chờ thiết kế',
     icon: RotateCw,
@@ -43,7 +48,7 @@ export const ORDER_REQUEST_STATUS_MAP = {
     className: 'bg-indigo-50 text-indigo-800 border-indigo-200',
   },
   CONFIRMED: {
-    label: 'Đã xác nhận',
+    label: 'Đã chốt giá',
     icon: CheckCircle2,
     className: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   },
@@ -146,8 +151,13 @@ export const CUSTOMER_ORDER_STATUS_MAP = {
 };
 
 export const PRODUCTION_ORDER_STATUS_MAP = {
+  DRAFT: {
+    label: 'Chờ sản xuất',
+    icon: Clock,
+    className: 'bg-blue-50 text-blue-800 border-blue-200',
+  },
   ASSIGNED: {
-    label: 'Đã giao việc',
+    label: 'Chờ sản xuất',
     icon: Clock,
     className: 'bg-blue-50 text-blue-800 border-blue-200',
   },
@@ -157,12 +167,12 @@ export const PRODUCTION_ORDER_STATUS_MAP = {
     className: 'bg-amber-50 text-amber-800 border-amber-200',
   },
   SUBMITTED: {
-    label: 'Báo hoàn thành',
+    label: 'Chờ nghiệm thu',
     icon: Clock,
     className: 'bg-orange-50 text-orange-800 border-orange-200',
   },
   COMPLETED: {
-    label: 'Đã nghiệm thu',
+    label: 'Đã hoàn thành',
     icon: CheckCircle2,
     className: 'bg-emerald-50 text-emerald-800 border-emerald-200 font-semibold',
   },

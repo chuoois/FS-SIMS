@@ -24,7 +24,6 @@ import {
   Building2,
   Printer,
   ChevronRight,
-  PieChart,
   FileSpreadsheet,
   FileText,
   AlertCircle,
@@ -52,6 +51,13 @@ import {
   formatDateVN as formatDate,
 } from '../../utils/formatters';
 
+const formatLocalDate = (date = new Date()) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export const ManageFinancialReportsPage = () => {
   // ── 1. Khoảng thời gian lọc ─────────────────────────────────
   const getInitialDates = () => {
@@ -60,7 +66,7 @@ export const ManageFinancialReportsPage = () => {
     const month = String(now.getMonth() + 1).padStart(2, '0');
     return {
       startDate: `${year}-${month}-01`,
-      endDate: now.toISOString().slice(0, 10),
+      endDate: formatLocalDate(now),
     };
   };
 
@@ -116,7 +122,7 @@ export const ManageFinancialReportsPage = () => {
 
     if (preset === 'THIS_MONTH') {
       const start = `${year}-${String(month + 1).padStart(2, '0')}-01`;
-      const end = now.toISOString().slice(0, 10);
+      const end = formatLocalDate(now);
       setStartDate(start);
       setEndDate(end);
     } else if (preset === 'LAST_MONTH') {
@@ -128,10 +134,10 @@ export const ManageFinancialReportsPage = () => {
     } else if (preset === 'THIS_QUARTER') {
       const quarterStartMonth = Math.floor(month / 3) * 3;
       setStartDate(`${year}-${String(quarterStartMonth + 1).padStart(2, '0')}-01`);
-      setEndDate(now.toISOString().slice(0, 10));
+      setEndDate(formatLocalDate(now));
     } else if (preset === 'THIS_YEAR') {
       setStartDate(`${year}-01-01`);
-      setEndDate(now.toISOString().slice(0, 10));
+      setEndDate(formatLocalDate(now));
     }
   };
 
@@ -143,7 +149,7 @@ export const ManageFinancialReportsPage = () => {
       setSummary(res?.summary || null);
     } catch (err) {
       console.error('Lỗi khi tải tổng quan tài chính:', err);
-      toast.error('Không thể tải tổng quan tài chính');
+
     } finally {
       setSummaryLoading(false);
     }
@@ -166,7 +172,7 @@ export const ManageFinancialReportsPage = () => {
       }
     } catch (err) {
       console.error('Lỗi khi tải danh sách đơn hàng tài chính:', err);
-      toast.error('Không thể tải danh sách đơn hàng');
+
     } finally {
       setOrdersLoading(false);
     }
@@ -188,7 +194,7 @@ export const ManageFinancialReportsPage = () => {
       }
     } catch (err) {
       console.error('Lỗi khi tải danh sách phiếu nhập kho:', err);
-      toast.error('Không thể tải danh sách phiếu nhập');
+
     } finally {
       setReceiptsLoading(false);
     }
@@ -354,11 +360,10 @@ export const ManageFinancialReportsPage = () => {
                   key={p.key}
                   type="button"
                   onClick={() => applyPreset(p.key)}
-                  className={`inline-flex items-center rounded-lg px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${
-                    isActive
-                      ? 'bg-stone-900 text-white font-semibold shadow-xs'
-                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
-                  }`}
+                  className={`inline-flex items-center rounded-lg px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${isActive
+                    ? 'bg-stone-900 text-white font-semibold shadow-xs'
+                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
+                    }`}
                 >
                   {p.label}
                 </button>
@@ -407,8 +412,8 @@ export const ManageFinancialReportsPage = () => {
         </div>
       </section>
 
-      {/* ── 3. CHỈ SỐ TÀI CHÍNH TỔNG HỢP (6 KPI CARDS) ───────── */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 no-print">
+      {/* ── 3. CHỈ SỐ TÀI CHÍNH TỔNG HỢP (5 KPI CARDS) ───────── */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 no-print">
         {/* 1. Tổng doanh thu */}
         <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-xs transition hover:border-stone-300">
           <div className="flex items-center justify-between">
@@ -492,29 +497,12 @@ export const ManageFinancialReportsPage = () => {
             </div>
           </div>
           <div
-            className={`mt-2 text-lg font-bold font-mono ${
-              (metrics.grossProfit || 0) >= 0 ? 'text-stone-900' : 'text-rose-700'
-            }`}
+            className={`mt-2 text-lg font-bold font-mono ${(metrics.grossProfit || 0) >= 0 ? 'text-stone-900' : 'text-rose-700'
+              }`}
           >
             {formatCurrency(metrics.grossProfit)}
           </div>
           <div className="mt-1 text-[11px] text-stone-500">Doanh thu - Chi phí vật tư</div>
-        </div>
-
-        {/* 6. Tỷ suất lợi nhuận gộp */}
-        <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-xs transition hover:border-stone-300">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-stone-500">
-              Tỷ suất lợi nhuận
-            </span>
-            <div className="rounded-lg bg-stone-100 p-1.5 text-stone-700">
-              <PieChart className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-lg font-bold font-mono text-stone-900">
-            {metrics.profitMargin || 0}%
-          </div>
-          <div className="mt-1 text-[11px] text-stone-500">Tỷ lệ biên lợi nhuận gộp</div>
         </div>
       </section>
 
@@ -549,9 +537,8 @@ export const ManageFinancialReportsPage = () => {
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`h-2.5 w-2.5 rounded-full ${
-                            isCustom ? 'bg-amber-800' : 'bg-stone-600'
-                          }`}
+                          className={`h-2.5 w-2.5 rounded-full ${isCustom ? 'bg-amber-800' : 'bg-stone-600'
+                            }`}
                         />
                         <span className="font-semibold text-stone-800">{typeItem.type_name}</span>
                         <span className="text-stone-400">
@@ -570,9 +557,8 @@ export const ManageFinancialReportsPage = () => {
 
                     <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
                       <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          isCustom ? 'bg-amber-800' : 'bg-stone-600'
-                        }`}
+                        className={`h-full rounded-full transition-all duration-300 ${isCustom ? 'bg-amber-800' : 'bg-stone-600'
+                          }`}
                         style={{ width: `${percent}%` }}
                       />
                     </div>
@@ -675,18 +661,16 @@ export const ManageFinancialReportsPage = () => {
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${
-                  isActive
-                    ? 'bg-stone-900 text-white font-semibold'
-                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
-                }`}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${isActive
+                  ? 'bg-stone-900 text-white font-semibold'
+                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
+                  }`}
               >
                 <Icon className="h-3.5 w-3.5" />
                 <span>{tab.label}</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-medium ${
-                    isActive ? 'bg-stone-700 text-white' : 'bg-stone-200 text-stone-700'
-                  }`}
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-medium ${isActive ? 'bg-stone-700 text-white' : 'bg-stone-200 text-stone-700'
+                    }`}
                 >
                   {tab.count}
                 </span>
@@ -764,11 +748,10 @@ export const ManageFinancialReportsPage = () => {
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap">
                           <span
-                            className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold ${
-                              o.order_type === 'CUSTOM'
-                                ? 'bg-amber-100 text-amber-900'
-                                : 'bg-stone-100 text-stone-700'
-                            }`}
+                            className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold ${o.order_type === 'CUSTOM'
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-stone-100 text-stone-700'
+                              }`}
                           >
                             {o.order_type_label || (o.order_type === 'CUSTOM' ? 'Đồ đặt làm' : 'Hàng có sẵn')}
                           </span>
@@ -866,11 +849,10 @@ export const ManageFinancialReportsPage = () => {
                         </td>
                         <td className="whitespace-nowrap px-3 py-3 text-center">
                           <span
-                            className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                              r.status === 'CONFIRMED'
-                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                : 'bg-stone-100 text-stone-700'
-                            }`}
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${r.status === 'CONFIRMED'
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : 'bg-stone-100 text-stone-700'
+                              }`}
                           >
                             {r.status}
                           </span>
@@ -1005,7 +987,7 @@ export const ManageFinancialReportsPage = () => {
               <tr className="bg-stone-50 font-bold">
                 <td className="border border-stone-300 p-2">5. Lợi nhuận gộp ước tính (1 - 4)</td>
                 <td className="border border-stone-300 p-2 text-right text-stone-900">{formatCurrency(metrics.grossProfit)}</td>
-                <td className="border border-stone-300 p-2">Tỷ suất lợi nhuận gộp: {metrics.profitMargin || 0}%</td>
+                <td className="border border-stone-300 p-2 text-stone-600 font-normal">Doanh thu trừ chi phí nhập vật tư</td>
               </tr>
             </tbody>
           </table>
