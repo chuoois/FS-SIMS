@@ -24,45 +24,46 @@ skinparam partition {
 
 |Customer|
 start
-:Chọn sản phẩm READY vào giỏ hàng;
-:Nhập thông tin nhận hàng và gửi yêu cầu;
-|System|
-while (Giỏ hàng hợp lệ và đủ tồn khả dụng?) is (Không)
-  :Rollback và trả lỗi (giữ nguyên giỏ);
-  |Customer|
-  :Điều chỉnh giỏ hàng và gửi lại;
-  |System|
-endwhile (Có)
-:Tạo yêu cầu READY - PENDING (transaction);
-note right: Khóa sản phẩm, tăng giữ chỗ (hold_quantity) và xóa món đã chọn khỏi giỏ.
+if (Kênh đặt hàng?) then (Online)
+  repeat
+    :Chọn sản phẩm READY và nhập thông tin nhận hàng;
+    :Gửi yêu cầu mua hàng;
+    |System|
+    :Kiểm tra hợp lệ giỏ hàng;
+  backward :Trả lỗi giỏ hàng;
+  repeat while (Yêu cầu bị lỗi?) is (Có) not (Không)
+  :Tạo yêu cầu READY - PENDING (atomic transaction);
+  note right: Khóa sản phẩm, tăng giữ chỗ (hold_quantity) và xóa món đã chọn khỏi giỏ.
 
-|Sales|
-:Kiểm tra yêu cầu READY - PENDING;
-if (Yêu cầu bị hủy trước khi ký?) then (Hủy)
-  |Owner|
-  :Hủy yêu cầu khách hàng;
+  |Sales|
+  if (Hủy yêu cầu trước khi ký?) then (Hủy)
+    :Hủy yêu cầu khách hàng;
+    |System|
+    :Chuyển CANCELLED và nhả giữ chỗ;
+    kill
+  else (Tiếp tục)
+    |Sales|
+    :Lập hợp đồng từ yêu cầu PENDING;
+    |System|
+    :Tạo hợp đồng DRAFT và chuyển yêu cầu DRAFT;
+  endif
+else (Tại quầy)
+  |Sales|
+  :Tạo hợp đồng trực tiếp tại quầy;
   |System|
-  :Chuyển CANCELLED và nhả lượng giữ chỗ;
-  kill
-else (Tiếp tục)
+  :Tạo hợp đồng DRAFT và giữ chỗ sản phẩm;
 endif
-
-|Sales|
-:Lập hợp đồng từ yêu cầu PENDING;
-|System|
-:Tạo hợp đồng DRAFT và chuyển yêu cầu DRAFT;
-note right: Điều chỉnh giữ chỗ nếu số lượng thay đổi; cũng có thể lập hợp đồng trực tiếp tại quầy.
 
 |Sales|
 :Ký hợp đồng kèm ảnh bằng chứng;
 |System|
-:Chuyển hợp đồng SIGNED, yêu cầu CONVERTED;
+:Chuyển hợp đồng SIGNED, yêu cầu liên kết CONVERTED;
 
 |Sales|
 :Tạo đơn hàng từ hợp đồng SIGNED;
 |System|
-:Tạo đơn CONFIRMED (transaction);
-note right: Ghi nhận tiền cọc, trừ tồn kho và giữ chỗ; đơn đã ký không cho hủy.
+:Tạo đơn CONFIRMED (atomic transaction);
+note right: Thu cọc, trừ tồn và giữ chỗ. Đơn đã ký (CONFIRMED/IN_PRODUCTION/DELIVERING) không hủy; ngoại lệ qua Owner.
 
 |Owner|
 :Phân công Tổ trưởng chuẩn bị đơn;
@@ -79,12 +80,15 @@ note right: Ghi nhận tiền cọc, trừ tồn kho và giữ chỗ; đơn đã
 while (Nghiệm thu đạt?) is (Không đạt)
   :Nhập lý do từ chối;
   |System|
-  :Lưu lý do và trả đơn về IN_PRODUCTION;
+  :Lưu lý do, trả đơn về IN_PRODUCTION;
   |Staff Leader|
   :Khắc phục và gửi lại nghiệm thu;
+  |System|
+  :Cập nhật ảnh và chuyển UNDER_INSPECTION;
   |Owner|
   :Kiểm tra lại sản phẩm;
 endwhile (Đạt)
+note right: Vượt ngưỡng làm lại (ví dụ 3 lần) → Owner hủy đơn (CANCELLED), nhả giữ chỗ.
 
 |System|
 :Chuyển đơn READY_TO_DELIVER;
@@ -97,7 +101,11 @@ endwhile (Đạt)
 |Sales|
 :Giao hàng và xác nhận hoàn tất;
 |System|
-:Tất toán tiền và chuyển COMPLETED;
-note right: Cập nhật thanh toán đủ, ghi nhận ngày giao.
+:Tất toán tiền, ghi ngày giao và chuyển COMPLETED;
 stop
+
+legend right
+  kill = terminate (hủy giữa chừng, không hoàn tất)
+  stop = end (kết thúc bình thường)
+endlegend
 @enduml
