@@ -1,18 +1,76 @@
 # AGENTS.md
 
-Hướng dẫn dành cho **bất kỳ AI coding assistant nào** (Claude, ChatGPT/Codex, GitHub Copilot, Cursor, Gemini, Aider...) khi đọc, sửa, hoặc sinh code trong repo này. Nếu công cụ của bạn hỗ trợ tự động đọc `AGENTS.md`, nó sẽ được nạp ngay khi mở project. Nếu không, hãy dán nội dung các file dưới đây vào phần system/context prompt trước khi yêu cầu AI code.
+Hướng dẫn dành cho **bất kỳ AI coding assistant nào** (Claude, ChatGPT/Codex, GitHub Copilot, Cursor, Gemini, Aider...) khi đọc, sửa, hoặc sinh code trong repo này. Nếu công cụ của bạn hỗ trợ tự động đọc `AGENTS.md`, nó sẽ được nạp ngay khi mở project. Nếu không, hãy dán nội dung file này và các file liên quan vào system/context prompt trước khi yêu cầu AI code.
 
 ## Tech stack
-Node.js/Express + Sequelize ORM (backend) + ReactJS/Vite (frontend) + MySQL + Cloudinary (lưu ảnh) + Gmail/Nodemailer (gửi mail), toàn bộ chạy bằng Docker (`docker-compose up --build`).
+- **[BE]** Node.js/Express + Sequelize ORM + MySQL + Cloudinary (lưu ảnh) + Gmail/Nodemailer (gửi mail)
+- **[FE]** ReactJS + Vite
+- **[CHUNG]** Toàn bộ chạy bằng Docker (`docker-compose up --build`)
 
-## Việc BẮT BUỘC phải đọc trước khi sửa code
-1. **[docs/CONVENTIONS.md](docs/prompts/CONVENTIONS.md)** — cấu trúc thư mục, naming, cách xử lý env/secret, format response API, quy tắc Docker. Đọc trước khi tạo/sửa BẤT KỲ route, controller, model, service, middleware, component hay file cấu hình nào.
-2. **[docs/TESTING_AND_DEBUGGING.md](docs/prompts/TESTING_AND_DEBUGGING.md)** — cách debug lỗi và viết unit test đúng pattern của project (mock DB/Cloudinary/Gmail, không gọi network thật trong test). Đọc trước khi fix bug hoặc thêm test.
-3. **[docs/skills/frontend-design/SKILL.md](docs/skills/frontend-design/SKILL.md)** — skill thiết kế giao diện (nguồn: [anthropics/skills](https://github.com/anthropics/skills/tree/main/skills/frontend-design)). **BẮT BUỘC đọc trước khi tạo/sửa BẤT KỲ giao diện nào** (xem mục "Rule thiết kế giao diện" bên dưới).
-4. **[docs/skills/design-system/SKILL.md](docs/skills/design-system/SKILL.md)** — khoá token, component và copy để giao diện đồng bộ giữa các màn hình. **BẮT BUỘC đọc cùng frontend-design** trước khi tạo/sửa BẤT KỲ giao diện nào.
+## Bước 0: xác định phạm vi công việc
 
-## Rule thiết kế giao diện (BẮT BUỘC)
-Áp dụng khi tạo mới, sửa, refactor hoặc review bất kỳ thứ gì thuộc giao diện: page, component, layout, form, dashboard, CSS, màu sắc, font, animation, hoặc chữ hiển thị trên UI (thường nằm trong `frontend/src/`).
+Trước khi đọc hay sửa gì, xác định việc này thuộc phần nào, rồi chỉ đọc đúng tài liệu của phần đó.
+
+| Nhãn | Nghĩa | Thư mục |
+|---|---|---|
+| **[BE]** | Backend: API, model, service, DB | `backend/`, `database/` |
+| **[FE]** | Frontend: page, component, style, chữ trên UI | `frontend/` |
+| **[CHUNG]** | Áp dụng cho cả hai: naming, env, Docker, dependency, hợp đồng API | toàn repo |
+
+Mỗi tài liệu trong `docs/` chia mục theo nhãn này: phần **A** = chung, phần **B** = backend, phần **C** = frontend.
+
+### Việc của bạn → tài liệu cần đọc
+
+| Bạn đang làm | Bắt buộc đọc |
+|---|---|
+| **[BE]** Thêm/sửa API, model, controller, route, service, middleware | `docs/prompts/CONVENTIONS.md` phần **A + B**; `docs/prompts/TESTING_AND_DEBUGGING.md` phần **A + B** |
+| **[BE]** Đổi bảng/cột DB | `CONVENTIONS.md` mục **B6** (kèm phần A + B) |
+| **[FE]** Thêm/sửa page, component, form, CSS, màu, font, animation, chữ hiển thị | `CONVENTIONS.md` phần **A + C**; `docs/skills/frontend-design/SKILL.md`; `docs/skills/design-system/SKILL.md`; `frontend/src/styles/tokens.css`; `docs/prompts/ui-design-prompt.md` (prompt mẫu khi giao việc UI) |
+| **[FE]** Gọi API mới từ giao diện | `CONVENTIONS.md` phần **A + C** (đặc biệt **A6** và **C2**) |
+| **[CHUNG]** Thêm dependency, sửa Docker, thêm biến môi trường | `CONVENTIONS.md` phần **A** |
+| Fix bug (bất kỳ lớp nào) | `TESTING_AND_DEBUGGING.md` phần **A**, rồi phần của lớp có lỗi |
+| Viết test | `TESTING_AND_DEBUGGING.md` phần **B** (backend) hoặc **C** (frontend) |
+| Xuất kết quả unit test ra Excel | `docs/prompts/CONVERT_TEST_TO_EXCEL_UNITEST.md` |
+| Việc chạm cả BE lẫn FE (vd thêm tính năng đầy đủ) | Đọc tài liệu của cả hai bên, làm **BE trước, FE sau**, và chốt hợp đồng API (mục **A6**) trước khi code FE |
+
+### Quy tắc chạm ranh giới giữa BE và FE
+- Việc **[FE]**: không sửa file trong `backend/` trừ khi người dùng yêu cầu. Nếu cần API mới hoặc đổi format, nêu rõ endpoint, request, response mong muốn và dừng lại để hỏi.
+- Việc **[BE]**: không sửa file trong `frontend/` trừ khi người dùng yêu cầu. Nếu đổi hợp đồng API (đổi tên field, đổi status), liệt kê những chỗ FE cần cập nhật.
+- Hợp đồng API (response thành công/lỗi) nằm ở `CONVENTIONS.md` mục **A6**. Cả hai bên phải theo đúng mục này.
+
+## Thứ tự ưu tiên khi tài liệu mâu thuẫn
+1. Yêu cầu rõ ràng của người dùng trong phiên làm việc.
+2. Giao diện **[FE]**: `design-system` > `frontend-design`.
+3. Cấu trúc code, API, DB, test: `CONVENTIONS.md` > `TESTING_AND_DEBUGGING.md`.
+4. Nếu phát hiện hai tài liệu mâu thuẫn nhau, báo cho người dùng thay vì tự chọn một bên.
+
+## Quy tắc tối thiểu (tóm tắt nhanh)
+
+### [CHUNG]
+- Đặt tên theo `CONVENTIONS.md` mục A2.
+- Không commit `.env` thật, chỉ commit `.env.example`; thêm biến môi trường mới phải cập nhật `.env.example` tương ứng.
+- Đổi `package.json` (thêm/xoá package) → `docker-compose down` rồi `docker-compose up --build -V` (thiếu `-V` sẽ lỗi `Cannot find module`). Không dùng `down -v` vì mất data MySQL.
+- `docker-compose.yml` = production, `docker-compose.override.yml` = development (tự merge khi `docker-compose up`). Không xoá file override.
+- Mọi API trả đúng format ở `CONVENTIONS.md` mục A6: thành công có `status, message, data, instance, traceId, timestamp` (dữ liệu luôn nằm trong `data`, phân trang thêm `meta`); lỗi theo RFC 7807 với đủ 7 field. Không dùng dạng `{ message, ...data }` nữa.
+- Thêm logic quan trọng → phải có unit test đi kèm.
+
+### [BE]
+- MVC: `routes/ → controllers/ → models/`. Instance Sequelize dùng chung ở `config/sequelize.js`.
+- Controller không viết query, không gọi `cloudinary`/`nodemailer` trực tiếp (đi qua `services/`).
+- Controller không tự trả lỗi: `throw new ApiError(status, detail)` rồi `next(err)`.
+- Response thành công build bằng `utils/successResponse.js`, lỗi bằng `utils/problemDetails.js`.
+- Hàm thuần dễ test nằm ở `utils/`.
+- Schema do `database/init.sql` quản lý, KHÔNG dùng `sequelize.sync()`.
+- Test đặt ở `backend/tests/` (Jest + Supertest), mock model/service/upload, không chạm DB hay network thật.
+
+### [FE]
+- Mọi lời gọi HTTP tập trung ở `frontend/src/services/api.js`, không gọi `axios`/`fetch` trực tiếp trong component/page.
+- Đọc dữ liệu từ `response.data.data`, thông báo từ `response.data.message`; lỗi đọc `error.response.data.detail` và `traceId`.
+- Không hardcode màu/font/spacing/radius, chỉ dùng biến từ `frontend/src/styles/tokens.css`. Tái sử dụng component có sẵn trước khi tạo mới.
+- Test đặt ở `frontend/src/tests/` (Vitest + React Testing Library), mock `services/api.js`.
+
+## Rule thiết kế giao diện [FE] (BẮT BUỘC)
+Áp dụng khi tạo mới, sửa, refactor hoặc review bất kỳ thứ gì thuộc giao diện: page, component, layout, form, dashboard, CSS, màu sắc, font, animation, hoặc chữ hiển thị trên UI (thường nằm trong `frontend/src/`). **Không áp dụng cho việc thuần backend.**
 
 Quy trình:
 1. **Đọc toàn bộ** `docs/skills/frontend-design/SKILL.md` và `docs/skills/design-system/SKILL.md`, rồi đọc `frontend/src/styles/tokens.css`. Mở thêm 2 màn/component gần nhất đang có (phiên làm việc mới thì đọc lại).
@@ -25,23 +83,36 @@ Quy trình:
 Nếu yêu cầu của người dùng trái với skill, **yêu cầu của người dùng luôn thắng**.
 Khi giao việc thiết kế giao diện, dùng prompt mẫu `docs/prompts/ui-design-prompt.md`.
 
-## Quy tắc tối thiểu (tóm tắt nhanh)
-- Backend theo MVC: `routes/ -> controllers/ -> models/` (models = Sequelize model, instance dùng chung ở `config/sequelize.js`; controller không viết query); logic bên thứ 3 (mail, ảnh) nằm ở `services/`; hàm thuần dễ test nằm ở `utils/`.
-- Frontend: mọi lời gọi API tập trung ở `frontend/src/services/api.js`, không gọi `axios`/`fetch` trực tiếp trong component.
-- Giao diện: bắt buộc đọc `docs/skills/frontend-design/SKILL.md` và `docs/skills/design-system/SKILL.md` trước khi làm UI (xem mục "Rule thiết kế giao diện").
-- Giao diện: không hardcode màu/font/spacing/radius trong component, chỉ dùng biến từ `frontend/src/styles/tokens.css`; tái sử dụng component có sẵn trước khi tạo mới.
-- Schema do `database/init.sql` quản lý: KHÔNG dùng `sequelize.sync()`.
-- Đổi `package.json` (thêm/xoá package) → chạy `docker-compose down` rồi `docker-compose up --build -V` (thiếu `-V` sẽ lỗi `Cannot find module`); không dùng `down -v` vì mất data MySQL.
-- Không commit `.env` thật, chỉ commit `.env.example`; thêm biến môi trường mới phải cập nhật `.env.example` tương ứng.
-- Mọi API trả JSON dạng `{ message, ...data }` và dùng đúng HTTP status (200/201/400/404/409/500).
-- `docker-compose.yml` = production, `docker-compose.override.yml` = development (tự merge khi `docker-compose up`) — không xoá file override.
-- Thêm logic quan trọng (validate, tính toán, luồng nghiệp vụ) → phải có unit test đi kèm, đặt ở `backend/tests/` hoặc `frontend/src/tests/`, theo pattern mock đã có sẵn trong các file test mẫu.
+## Bản đồ tài liệu
+
+```
+docs/
+├── prompts/
+│   ├── CONVENTIONS.md                  # A chung · B backend · C frontend
+│   ├── TESTING_AND_DEBUGGING.md        # A chung · B backend · C frontend
+│   ├── CONVERT_TEST_TO_EXCEL_UNITEST.md# xuất kết quả unit test ra Excel
+│   └── ui-design-prompt.md             # [FE] prompt mẫu giao việc UI
+└── skills/
+    ├── frontend-design/SKILL.md        # [FE] hướng thẩm mỹ cấp sản phẩm
+    └── design-system/SKILL.md          # [FE] token, component, copy nhất quán
+```
 
 ## Trước khi coi 1 thay đổi là "xong"
-- [ ] Đúng cấu trúc thư mục & naming theo `docs/CONVENTIONS.md`
+
+### [CHUNG]
+- [ ] Đúng cấu trúc thư mục & naming theo `CONVENTIONS.md`
 - [ ] Env var mới (nếu có) đã vào đúng `.env.example`
-- [ ] Không có `sequelize.sync()`; thay đổi schema (nếu có) đã cập nhật `database/init.sql`
-- [ ] Có test tương ứng, chạy `npm test` ở `backend/` và/hoặc `frontend/` pass hết
+- [ ] Response đúng hợp đồng API (mục A6)
 - [ ] `docker-compose up --build` chạy được, không lỗi
-- [ ] Nếu có thay đổi giao diện: đã đọc cả hai skill (`frontend-design` và `design-system`), có kế hoạch thiết kế, đã ghi dòng xác nhận, đã kiểm tra responsive + focus bàn phím + `prefers-reduced-motion`
-- [ ] Nếu có thay đổi giao diện: không hardcode giá trị thiết kế, đã chạy checklist chống "dấu hiệu AI"
+
+### [BE]
+- [ ] Không có `sequelize.sync()`; thay đổi schema (nếu có) đã cập nhật `database/init.sql`
+- [ ] Controller dùng `ApiError` + `next(err)`, không query trực tiếp
+- [ ] Có test ở `backend/tests/`, `npm test` pass
+
+### [FE]
+- [ ] Không gọi `axios`/`fetch` trực tiếp ngoài `services/api.js`
+- [ ] Đã đọc cả hai skill, có kế hoạch thiết kế, đã ghi dòng xác nhận
+- [ ] Không hardcode giá trị thiết kế, đã chạy checklist chống "dấu hiệu AI"
+- [ ] Đã kiểm tra responsive + focus bàn phím + `prefers-reduced-motion`
+- [ ] Có test ở `frontend/src/tests/`, `npm test` pass
