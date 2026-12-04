@@ -1,9 +1,11 @@
 ---
 name: design-system
-description: Khoá ngôn ngữ thiết kế của dự án (token, component, copy) để mọi màn hình mới hoặc sửa đổi đều đồng bộ và không mang dấu hiệu "AI generated". Dùng cùng frontend-design, sau khi đã có token.
+description: Khoá ngôn ngữ thiết kế của dự án (token, component, copy) để mọi màn hình mới hoặc sửa đổi đều đồng bộ và không mang dấu hiệu "AI generated". Chỉ áp dụng cho frontend. Dùng cùng frontend-design, sau khi đã có token.
 ---
 
 # Design System của dự án
+
+> **Phạm vi: [FE] chỉ frontend** (`frontend/src/`). Việc thuần backend (API, model, DB, service) không cần đọc file này. Quy ước cấu trúc FE và cách gọi API nằm ở `docs/prompts/CONVENTIONS.md` phần C.
 
 Skill này bổ sung cho `docs/skills/frontend-design/SKILL.md`.
 
@@ -21,8 +23,6 @@ Thứ tự ưu tiên khi mâu thuẫn: **yêu cầu của người dùng > desig
 5. **Thiếu token thì thêm vào token, không viết tắt trong component.** Báo rõ trong câu trả lời là đã thêm token nào và vì sao.
 
 ## Token (nguồn duy nhất: `frontend/src/styles/tokens.css`)
-
-> TODO: điền giá trị thật cho dự án rồi xoá dòng này. Các giá trị dưới đây chỉ là khung.
 
 | Nhóm | Token | Quy tắc |
 |---|---|---|
@@ -44,6 +44,13 @@ Thứ tự ưu tiên khi mâu thuẫn: **yêu cầu của người dùng > desig
 - Nút chính: tối đa 1 nút trên mỗi vùng nhìn.
 - Form, bảng, danh sách ở các màn khác nhau phải cùng cấu trúc: cùng vị trí label, cùng cách hiện lỗi, cùng vị trí hành động.
 - Mọi danh sách/bảng/form đều phải có đủ 4 trạng thái: loading, empty, error, có dữ liệu.
+
+## Dữ liệu từ API hiển thị trên giao diện
+
+- Thông báo thành công lấy từ `response.data.message`; lỗi lấy từ `error.response.data.detail` (xem `CONVENTIONS.md` mục C2). Không tự viết chuỗi lỗi kỹ thuật riêng.
+- Nếu API không trả `detail` (lỗi mạng, không có response), hiện một thông báo lỗi mặc định theo đúng quy tắc văn bản bên dưới.
+- Có thể hiện `traceId` ở dạng phụ, dễ sao chép, để người dùng báo lỗi.
+- Số liệu, tên, review hiển thị phải đến từ dữ liệu thật của app, không bịa.
 
 ## Checklist chống "dấu hiệu AI"
 
@@ -73,12 +80,12 @@ Rà lại trước khi báo xong. Thấy dấu hiệu nào mà brief hoặc toke
 
 ## Quy trình khi làm hoặc sửa giao diện
 
-1. Đọc skill này và `frontend-design/SKILL.md`; đọc `tokens.css`.
+1. Đọc skill này và `docs/skills/frontend-design/SKILL.md`; đọc `frontend/src/styles/tokens.css`.
 2. Xem 2 màn/component gần nhất đang có.
 3. Liệt kê component sẽ **tái sử dụng** và component **mới** (nếu có, nói lý do).
 4. Code, chỉ dùng token.
 5. Chạy checklist chống "dấu hiệu AI" ở trên, kiểm tra responsive, focus bàn phím, `prefers-reduced-motion`.
-6. Ghi dòng xác nhận: `Đã đọc docs/skills/design-system/SKILL.md`.
+6. Ghi dòng xác nhận: `Đã đọc docs/skills/frontend-design/SKILL.md và docs/skills/design-system/SKILL.md` (giống yêu cầu trong `AGENTS.md`).
 
 ## Khi nào được phá quy tắc
 
