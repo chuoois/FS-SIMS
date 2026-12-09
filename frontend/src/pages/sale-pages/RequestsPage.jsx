@@ -39,6 +39,7 @@ import {
   getRequests,
   getRequestById,
   convertRequestToContract,
+  convertRequestToOrder,
 } from '../../services/saleOrderService';
 import { TablePagination } from '../../components/common/TablePagination';
 import { OrderRequestStatusBadge } from '../../components/common/StatusBadge';
@@ -75,6 +76,18 @@ const canEditCustomRequest = (request) =>
 const FINALIZED_QUOTE_STATUSES = ['CONFIRMED', 'DRAFT', 'CONTRACT_CREATED', 'CONVERTED'];
 const isRequestQuoteFinalized = (request) =>
   Boolean(request?.quotedAt) || FINALIZED_QUOTE_STATUSES.includes(request?.status);
+
+const DIRECT_ORDER_MAX_AMOUNT = 10000000;
+
+const getRequestDisplayTotal = (request) => {
+  if (!request) return 0;
+  const itemsSum = (request.items || []).reduce(
+    (sum, it) =>
+      sum + (Number(it.unitPrice ?? it.unit_price) || 0) * (Number(it.quantity) || 1),
+    0
+  );
+  return Number(request.quotedPrice) > 0 ? Number(request.quotedPrice) : itemsSum;
+};
 
 const canConvertRequestToContract = (request) => {
   if (!request) return false;
@@ -546,6 +559,14 @@ function ConvertToContractModal({ request, onClose, onSuccess }) {
   const [deliveryDate, setDeliveryDate] = useState(request.expectedDate || '');
   const [depositAmount, setDepositAmount] = useState(0);
 
+  const todayStr = useMemo(() => {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }, []);
+
   const minDeliveryDate = useMemo(() => {
     const d = new Date();
     d.setDate(d.getDate() + 10);
@@ -576,7 +597,22 @@ function ConvertToContractModal({ request, onClose, onSuccess }) {
     }));
   }, [request]);
 
+  const isCustomOrder = request.orderType === 'CUSTOM';
+  const initialTotalAmount = useMemo(
+    () =>
+      initialItems.reduce(
+        (acc, item) => acc + (Number(item.unitPrice) || 0) * (Number(item.quantity) || 1),
+        0
+      ),
+    [initialItems]
+  );
+
   const [cartItems, setCartItems] = useState(initialItems);
+  const [creationMode, setCreationMode] = useState(() =>
+    !isCustomOrder && initialTotalAmount > 0 && initialTotalAmount <= DIRECT_ORDER_MAX_AMOUNT
+      ? 'DIRECT'
+      : 'CONTRACT'
+  );
   const [submitting, setSubmitting] = useState(false);
 
   const totalAmount = useMemo(() => {
@@ -587,23 +623,38 @@ function ConvertToContractModal({ request, onClose, onSuccess }) {
     return cartItems.reduce((acc, item) => acc + (item.quantity || 1), 0);
   }, [cartItems]);
 
+  const canUseDirectOrder =
+    !isCustomOrder && totalAmount > 0 && totalAmount <= DIRECT_ORDER_MAX_AMOUNT;
+  const isDirectMode = canUseDirectOrder && creationMode === 'DIRECT';
+
   useEffect(() => {
-    const minDeposit = totalAmount > 10000000 ? Math.round(totalAmount * 0.3) : 0;
+    if (isCustomOrder || totalAmount > DIRECT_ORDER_MAX_AMOUNT) {
+      setCreationMode('CONTRACT');
+    }
+  }, [isCustomOrder, totalAmount]);
+
+  useEffect(() => {
+    const minDeposit = totalAmount > DIRECT_ORDER_MAX_AMOUNT ? Math.round(totalAmount * 0.3) : 0;
     setDepositAmount(minDeposit);
   }, [totalAmount]);
 
   const depositError = useMemo(() => {
-    if (totalAmount > 10000000) {
+    if (Number(depositAmount) < 0) {
+      return isDirectMode ? 'Số tiền thanh toán trước không được âm' : 'Tiền đặt cọc không được âm';
+    }
+    if (!isDirectMode && totalAmount > DIRECT_ORDER_MAX_AMOUNT) {
       const minRequired = Math.round(totalAmount * 0.3);
       if (depositAmount < minRequired) {
         return `Đơn hàng trên 10 triệu cần đặt cọc tối thiểu 30% (${formatVND(minRequired)})`;
       }
     }
     if (depositAmount > totalAmount) {
-      return 'Tiền cọc không được lớn hơn tổng giá trị hợp đồng';
+      return isDirectMode
+        ? 'Số tiền thanh toán trước không được lớn hơn tổng giá trị đơn hàng'
+        : 'Tiền cọc không được lớn hơn tổng giá trị hợp đồng';
     }
     return null;
-  }, [totalAmount, depositAmount]);
+  }, [totalAmount, depositAmount, isDirectMode]);
 
   const handleUpdateQuantity = (index, newQty) => {
     if (newQty < 1) return;
@@ -636,7 +687,7 @@ function ConvertToContractModal({ request, onClose, onSuccess }) {
       if (diffDays < 0) {
         return toast.error('Ngày giao hàng không thể ở trong quá khứ.');
       }
-      if (diffDays < 10) {
+      if (!isDirectMode && diffDays < 10) {
         return toast.error('Ngày giao hàng dự kiến phải cách thời điểm tạo hợp đồng ít nhất 10 ngày.');
       }
     }
@@ -671,12 +722,27 @@ function ConvertToContractModal({ request, onClose, onSuccess }) {
         })),
       };
 
+      if (isDirectMode) {
+        const res = await convertRequestToOrder(request.requestId, payload);
+        const createdOrder = res?.data ?? res?.order;
+        toast.success(
+          `Đã tạo đơn hàng ${createdOrder?.orderCode || ''} trực tiếp (không cần hợp đồng)!`
+        );
+        onSuccess(createdOrder);
+        return;
+      }
+
       const res = await convertRequestToContract(request.requestId, payload);
       const createdContract = res.contract || res.data;
       toast.success(`Đã tạo hợp đồng ${createdContract?.contractCode || ''} thành công!`);
       onSuccess(createdContract);
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Có lỗi xảy ra khi chuyển yêu cầu thành hợp đồng.';
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        (isDirectMode
+          ? 'Có lỗi xảy ra khi chuyển yêu cầu thành đơn hàng.'
+          : 'Có lỗi xảy ra khi chuyển yêu cầu thành hợp đồng.');
       toast.error(msg);
     } finally {
       setSubmitting(false);
@@ -703,7 +769,9 @@ function ConvertToContractModal({ request, onClose, onSuccess }) {
         {/* Header Modal */}
         <div className="flex items-center justify-between border-b border-stone-200 px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <h2 className="text-base font-bold text-stone-900">Chuyển yêu cầu thành Hợp đồng</h2>
+            <h2 className="text-base font-bold text-stone-900">
+              {isDirectMode ? 'Chuyển yêu cầu thành Đơn hàng' : 'Chuyển yêu cầu thành Hợp đồng'}
+            </h2>
             <span className="font-mono text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
               {request.requestCode}
             </span>
@@ -720,6 +788,73 @@ function ConvertToContractModal({ request, onClose, onSuccess }) {
 
         {/* Modal Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs text-stone-800">
+          {/* Hình thức chuyển đổi */}
+          {isCustomOrder ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-[11px] font-medium text-amber-900">
+              Yêu cầu đặt đóng theo thiết kế riêng (CUSTOM) bắt buộc phải lập và ký hợp đồng trước khi sản xuất.
+            </div>
+          ) : (
+            <div className="rounded-lg border border-stone-200 bg-stone-50/70 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-stone-700">
+                  Hình thức chuyển đổi yêu cầu
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    totalAmount > DIRECT_ORDER_MAX_AMOUNT
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                      : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  }`}
+                >
+                  {totalAmount > DIRECT_ORDER_MAX_AMOUNT
+                    ? 'Đơn > 10 triệu: Bắt buộc HĐ'
+                    : 'Hàng có sẵn ≤ 10 triệu'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  disabled={!canUseDirectOrder}
+                  aria-pressed={isDirectMode}
+                  onClick={() => setCreationMode('DIRECT')}
+                  className={`flex flex-col items-start rounded-lg border px-3.5 py-2.5 text-left transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 disabled:cursor-not-allowed disabled:opacity-50 ${
+                    isDirectMode
+                      ? 'border-amber-900 bg-amber-50/80 text-stone-900 ring-1 ring-amber-900'
+                      : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                  }`}
+                >
+                  <span className="text-xs font-semibold">Đơn trực tiếp (Không hợp đồng)</span>
+                  <span className="text-[11px] text-stone-500 mt-0.5">
+                    Xuất đơn hàng ngay cho khách lẻ ≤ 10.000.000 ₫
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={!isDirectMode}
+                  onClick={() => setCreationMode('CONTRACT')}
+                  className={`flex flex-col items-start rounded-lg border px-3.5 py-2.5 text-left transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${
+                    !isDirectMode
+                      ? 'border-amber-900 bg-amber-50/80 text-stone-900 ring-1 ring-amber-900'
+                      : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                  }`}
+                >
+                  <span className="text-xs font-semibold">Lập hợp đồng mua bán</span>
+                  <span className="text-[11px] text-stone-500 mt-0.5">
+                    Tạo hợp đồng nháp để in A4 &amp; ký xác nhận
+                  </span>
+                </button>
+              </div>
+
+              {totalAmount > DIRECT_ORDER_MAX_AMOUNT && (
+                <p className="text-[11px] font-medium text-rose-700">
+                  Tổng giá trị đơn hàng vượt quá 10.000.000 ₫ — bắt buộc lập và ký hợp đồng.
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Giỏ hàng sản phẩm */}
           <div className="rounded-lg border border-stone-200 bg-white overflow-hidden shadow-2xs">
             <div className="bg-stone-50 px-4 py-2.5 border-b border-stone-200 flex items-center justify-between">
@@ -835,20 +970,43 @@ function ConvertToContractModal({ request, onClose, onSuccess }) {
                 </label>
                 <input
                   type="date"
-                  min={minDeliveryDateStr}
+                  min={isDirectMode ? todayStr : minDeliveryDateStr}
                   value={deliveryDate ? deliveryDate.split('T')[0] : ''}
                   onChange={(e) => setDeliveryDate(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-stone-300 p-2 text-xs text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
                 />
                 <p className="mt-1 text-[11px] text-stone-500">
-                  Cách thời điểm tạo hợp đồng ít nhất 10 ngày để kịp sản xuất.
+                  {isDirectMode
+                    ? 'Tùy chọn: có thể hẹn giao trong ngày hoặc để trống nếu khách nhận trực tiếp.'
+                    : 'Cách thời điểm tạo hợp đồng ít nhất 10 ngày để kịp sản xuất.'}
                 </p>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-stone-700 block">
-                  Tiền đặt cọc (VNĐ)
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-stone-700 block">
+                    {isDirectMode ? 'Khách thanh toán trước (VNĐ)' : 'Tiền đặt cọc (VNĐ)'}
+                  </label>
+                  {isDirectMode && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDepositAmount(0)}
+                        className="text-[10px] font-medium text-stone-600 underline hover:text-stone-900"
+                      >
+                        0 đ
+                      </button>
+                      <span className="text-stone-300">|</span>
+                      <button
+                        type="button"
+                        onClick={() => setDepositAmount(totalAmount)}
+                        className="text-[10px] font-semibold text-amber-900 underline hover:text-amber-950"
+                      >
+                        Thu đủ 100%
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <input
                   type="number"
                   min="0"
@@ -878,7 +1036,7 @@ function ConvertToContractModal({ request, onClose, onSuccess }) {
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-5 py-2 text-xs font-semibold text-white transition hover:bg-amber-950 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
             >
               {submitting && <RotateCw className="h-3.5 w-3.5 animate-spin" />}
-              <span>Tạo hợp đồng</span>
+              <span>{isDirectMode ? 'Tạo đơn hàng trực tiếp' : 'Tạo hợp đồng'}</span>
             </button>
           </div>
         </form>
@@ -1407,14 +1565,18 @@ export function RequestsPage() {
                             </button>
                           )}
 
-                          {/* Nút Tạo hợp đồng (CUSTOM phải qua bước Chủ xưởng chốt giá CONFIRMED) */}
+                          {/* Nút Tạo hợp đồng hoặc đơn hàng trực tiếp (CUSTOM phải qua bước Chủ xưởng chốt giá CONFIRMED) */}
                           {canConvertRequestToContract(r) && (
                             <button
                               type="button"
                               onClick={() => setConvertRequest(r)}
                               className="inline-flex items-center gap-1 rounded-lg bg-stone-900 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-stone-800 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
                             >
-                              <span>Tạo HĐ</span>
+                              <span>
+                                {r.orderType === 'READY' && getRequestDisplayTotal(r) <= DIRECT_ORDER_MAX_AMOUNT
+                                  ? 'Tạo HĐ / Đơn'
+                                  : 'Tạo HĐ'}
+                              </span>
                             </button>
                           )}
 
@@ -1428,8 +1590,8 @@ export function RequestsPage() {
                             </span>
                           )}
 
-                          {/* Nút Xem hợp đồng nếu đã chuyển hoặc đang chờ ký */}
-                          {(r.status === 'CONVERTED' || r.status === 'DRAFT' || r.status === 'CONTRACT_CREATED') && (
+                          {/* Nút Xem hợp đồng hoặc Xem đơn hàng tùy theo luồng đã chuyển đổi */}
+                          {(r.contractId || r.contractCode || r.status === 'DRAFT' || r.status === 'CONTRACT_CREATED') ? (
                             <button
                               type="button"
                               onClick={() => navigate('/sale/contracts')}
@@ -1437,7 +1599,15 @@ export function RequestsPage() {
                             >
                               <span>Xem HĐ</span>
                             </button>
-                          )}
+                          ) : r.status === 'CONVERTED' ? (
+                            <button
+                              type="button"
+                              onClick={() => navigate('/sale/orders')}
+                              className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+                            >
+                              <span>Xem đơn hàng</span>
+                            </button>
+                          ) : null}
                         </div>
                       </td>
                     </tr>

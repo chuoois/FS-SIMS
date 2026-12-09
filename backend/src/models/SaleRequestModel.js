@@ -420,6 +420,294 @@ async function convertRequestToContract({
   }
 }
 
+/**
+ * Chuyển trực tiếp yêu cầu hàng có sẵn (READY) có tổng giá trị <= 10.000.000 VNĐ
+ * thành Đơn hàng (CustomerOrder) KHÔNG qua bước lập/ký hợp đồng.
+ */
+async function convertRequestToOrder({
+  requestId,
+  customerName,
+  customerPhone,
+  customerAddress,
+  items,
+  depositAmount = 0,
+  deliveryDate = null,
+  note = null,
+  assignedTo = null,
+  createBy = 'STAFF',
+} = {}) {
+  const transaction = await sequelize.transaction();
+  try {
+    const request = await OrderRequest.findByPk(requestId, {
+      include: [{ model: OrderRequestItem, as: 'items' }],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!request) {
+      const err = new Error('Không tìm thấy yêu cầu.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    if (request.order_type !== 'READY') {
+      const err = new Error(
+        'Chỉ áp dụng tạo đơn không hợp đồng cho yêu cầu hàng có sẵn (READY). Yêu cầu thiết kế riêng (CUSTOM) bắt buộc phải lập hợp đồng.'
+      );
+      err.statusCode = 409;
+      throw err;
+    }
+
+    if (request.status === 'CONVERTED' || request.status === 'DRAFT' || request.status === 'CONTRACT_CREATED') {
+      const err = new Error('Yêu cầu này đã được chuyển thành đơn hàng hoặc hợp đồng trước đó.');
+      err.statusCode = 409;
+      throw err;
+    }
+    if (request.status === 'REJECTED') {
+      const err = new Error('Yêu cầu đã bị từ chối, không thể tạo đơn hàng.');
+      err.statusCode = 409;
+      throw err;
+    }
+    if (request.status === 'CANCELLED') {
+      const err = new Error('Yêu cầu đã bị hủy, không thể tạo đơn hàng.');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const existingContract = await Contract.findOne({
+      where: { request_id: requestId },
+      transaction,
+    });
+    if (existingContract) {
+      const err = new Error('Yêu cầu này đã được lập hợp đồng trước đó.');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const itemsToProcess = (Array.isArray(items) && items.length > 0)
+      ? items
+      : (request.items || []);
+
+    if (itemsToProcess.length === 0) {
+      const err = new Error('Yêu cầu không có sản phẩm nào, không thể tạo đơn hàng.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const { DIRECT_ORDER_MAX_AMOUNT } = require('../utils/saleOrderValidator');
+    const { CustomerOrderItem } = require('./CustomerOrderItemModel');
+    const {
+      CustomerOrder,
+      generateNextOrderCode,
+      findOrderById,
+    } = require('./CustomerOrderModel');
+
+    const origQtyMap = new Map();
+    for (const ri of (request.items || [])) {
+      if (ri.product_id) {
+        const pid = Number(ri.product_id);
+        origQtyMap.set(pid, (origQtyMap.get(pid) || 0) + (Number(ri.quantity) || 0));
+      }
+    }
+
+    const newQtyMap = new Map();
+    for (const item of itemsToProcess) {
+      const pid = item.product_id || item.productId || null;
+      if (pid) {
+        const numPid = Number(pid);
+        newQtyMap.set(numPid, (newQtyMap.get(numPid) || 0) + (Number(item.quantity) || 1));
+      }
+    }
+
+    const sortedPids = Array.from(new Set([...origQtyMap.keys(), ...newQtyMap.keys()])).sort((a, b) => a - b);
+    const productMap = new Map();
+    for (const pid of sortedPids) {
+      const prod = await Product.findByPk(pid, { transaction, lock: transaction.LOCK.UPDATE });
+      if (prod) {
+        productMap.set(pid, prod);
+      }
+    }
+
+    let totalAmount = 0;
+    const orderItemsDraft = itemsToProcess.map((item) => {
+      const productId = item.product_id || item.productId || null;
+      const reqItemId = item.request_item_id || item.requestItemId || null;
+      const orig = (request.items || []).find((ri) => {
+        const riId = ri.request_item_id || ri.requestItemId;
+        const riPid = ri.product_id || ri.productId;
+        return (reqItemId && String(riId) === String(reqItemId)) ||
+          (productId && String(riPid) === String(productId));
+      });
+      const prod = productId ? productMap.get(Number(productId)) : null;
+
+      if (productId && !prod) {
+        const err = new Error(`Sản phẩm ID ${productId} không tồn tại trong cơ sở dữ liệu.`);
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const rawPrice =
+        item.unit_price ??
+        item.unitPrice ??
+        orig?.unit_price ??
+        orig?.unitPrice ??
+        prod?.price ??
+        0;
+      const resolvedUnitPrice = Math.round(Number(rawPrice) || 0);
+      const qty = Number(item.quantity) || 1;
+
+      if (resolvedUnitPrice <= 0) {
+        const err = new Error('Mọi sản phẩm trong đơn hàng phải có đơn giá hợp lệ (> 0).');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      totalAmount += resolvedUnitPrice * qty;
+
+      const len = item.length_cm ?? item.lengthCm ?? orig?.length_cm ?? prod?.length_cm ?? null;
+      const wid = item.width_cm ?? item.widthCm ?? orig?.width_cm ?? prod?.width_cm ?? null;
+      const hei = item.height_cm ?? item.heightCm ?? orig?.height_cm ?? prod?.height_cm ?? null;
+
+      return {
+        contract_item_id: null,
+        product_id: productId || null,
+        item_name: item.item_name || item.itemName || orig?.item_name || prod?.product_name || 'Sản phẩm',
+        description: item.description || orig?.description || prod?.description || null,
+        category_id: item.category_id || item.categoryId || orig?.category_id || prod?.category_id || null,
+        room_id: item.room_id || item.roomId || orig?.room_id || prod?.room_id || null,
+        material_id: item.material_id || item.materialId || orig?.material_id || prod?.material_id || null,
+        color_id: item.color_id || item.colorId || orig?.color_id || prod?.color_id || null,
+        length_cm: len != null ? Number(len) : null,
+        width_cm: wid != null ? Number(wid) : null,
+        height_cm: hei != null ? Number(hei) : null,
+        quantity: qty,
+        unit_price: resolvedUnitPrice,
+        createby: createBy,
+      };
+    });
+
+    if (totalAmount <= 0) {
+      const err = new Error('Tổng giá trị đơn hàng phải lớn hơn 0.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (totalAmount > DIRECT_ORDER_MAX_AMOUNT) {
+      const err = new Error(
+        `Đơn hàng trên ${DIRECT_ORDER_MAX_AMOUNT.toLocaleString('vi-VN')} VNĐ bắt buộc phải lập và ký hợp đồng trước khi tạo đơn.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const finalDeposit = depositAmount !== null && depositAmount !== undefined
+      ? Math.round(Number(depositAmount))
+      : 0;
+    if (isNaN(finalDeposit) || finalDeposit < 0 || finalDeposit > totalAmount) {
+      const err = new Error('Số tiền thanh toán trước không hợp lệ hoặc vượt quá tổng đơn hàng.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const finalCustomerName = (customerName && String(customerName).trim()) || request.contact_name;
+    const finalCustomerPhone = (customerPhone && String(customerPhone).trim()) || request.contact_phone;
+    const finalCustomerAddress = (customerAddress && String(customerAddress).trim()) || request.delivery_address || null;
+    if (!finalCustomerName || !finalCustomerPhone) {
+      const err = new Error('Họ tên và số điện thoại khách hàng là bắt buộc.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    // Kiểm tra khả dụng và cập nhật đồng thời tồn kho + giải phóng hold_quantity của yêu cầu này
+    for (const pid of sortedPids) {
+      const prod = productMap.get(pid);
+      if (!prod) continue;
+
+      const oldHoldQty = origQtyMap.get(pid) || 0;
+      const newOrderQty = newQtyMap.get(pid) || 0;
+
+      if (newOrderQty > 0 && prod.status !== 'ACTIVE') {
+        const err = new Error(`Sản phẩm "${prod.product_name}" hiện không còn kinh doanh.`);
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const currentStock = Number(prod.stock_quantity) || 0;
+      const currentHold = Number(prod.hold_quantity) || 0;
+      const heldByThisRequest = Math.min(currentHold, oldHoldQty);
+      const otherHold = Math.max(0, currentHold - heldByThisRequest);
+      const availableForThisOrder = Math.max(0, currentStock - otherHold);
+
+      if (newOrderQty > 0 && availableForThisOrder < newOrderQty) {
+        const err = new Error(
+          `Sản phẩm "${prod.product_name}" trong kho chỉ còn ${availableForThisOrder}, không đủ để xuất ${newOrderQty}.`
+        );
+        err.statusCode = 409;
+        throw err;
+      }
+
+      const newStock = Math.max(0, currentStock - newOrderQty);
+      const newHold = Math.max(0, currentHold - heldByThisRequest);
+
+      await prod.update(
+        {
+          stock_quantity: newStock,
+          hold_quantity: newHold,
+        },
+        { transaction }
+      );
+    }
+
+    const orderCode = await generateNextOrderCode();
+    const requestRefTag = request.request_code ? `[Từ yêu cầu ${request.request_code}]` : '';
+    const rawNote = note && String(note).trim() ? String(note).trim() : (request.description ? String(request.description).trim() : '');
+    const mergedNote = [rawNote, requestRefTag].filter(Boolean).join(' ').slice(0, 500) || null;
+
+    const order = await CustomerOrder.create(
+      {
+        order_code: orderCode,
+        order_type: 'READY',
+        contract_id: null,
+        customer_account_id: request.customer_account_id || null,
+        contact_name: finalCustomerName,
+        contact_phone: finalCustomerPhone,
+        delivery_address: finalCustomerAddress,
+        total_amount: totalAmount,
+        deposit_amount: finalDeposit,
+        paid_amount: finalDeposit,
+        status: 'CONFIRMED',
+        expected_date: deliveryDate || request.expected_date || null,
+        assigned_to: assignedTo || request.assigned_to || null,
+        note: mergedNote,
+        createby: createBy,
+      },
+      { transaction }
+    );
+
+    await CustomerOrderItem.bulkCreate(
+      orderItemsDraft.map((itemData) => ({
+        ...itemData,
+        order_id: order.order_id,
+      })),
+      { transaction }
+    );
+
+    request.status = 'CONVERTED';
+    request.approved_at = new Date();
+    request.modifieby = createBy;
+    if (finalCustomerAddress) request.delivery_address = finalCustomerAddress;
+    if (finalCustomerName) request.contact_name = finalCustomerName;
+    if (finalCustomerPhone) request.contact_phone = finalCustomerPhone;
+    await request.save({ transaction });
+
+    await transaction.commit();
+    return findOrderById(order.order_id);
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
 
 /**
  * Tự động sinh mã Order Request tiếp theo (RQ-YYYYMMDD-0001)
@@ -935,6 +1223,7 @@ module.exports = {
   getRequestsWithPagination,
   findRequestById,
   convertRequestToContract,
+  convertRequestToOrder,
   generateNextRequestCode,
   getCustomersForSales,
   createSalesOrderRequest,

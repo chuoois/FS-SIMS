@@ -15,6 +15,7 @@ const {
 
 const {
   createOrderFromContract: createOrderFromContractModel,
+  createDirectOrder: createDirectOrderModel,
   findOrderById: findOrderByIdModel,
   getOrdersWithPagination: getOrdersModel,
   confirmDelivery: confirmDeliveryModel,
@@ -23,6 +24,7 @@ const {
 
 const {
   validateCreateOrderFromContractInput,
+  validateCreateDirectOrderInput,
   toOrderDTO,
 } = require("../utils/saleOrderValidator");
 
@@ -34,6 +36,7 @@ const {
 // Import controllers thành phần để re-export
 const saleCustomerController = require("./saleCustomerController");
 const saleContractController = require("./saleContractController");
+const { ApiError } = require("../utils/ApiError");
 const { buildSuccessResponse } = require("../utils/successResponse");
 
 /**
@@ -183,6 +186,63 @@ async function createOrderFromContract(req, res) {
       message: error.message || "Lỗi hệ thống khi tạo đơn hàng",
       error: error.message,
     });
+  }
+}
+
+/**
+ * 4b. POST /api/sale-orders/orders/direct
+ * Tạo đơn hàng bán lẻ trực tiếp tại quầy (<= 10.000.000 VNĐ, không qua hợp đồng)
+ */
+async function createDirectOrder(req, res, next) {
+  try {
+    const validation = validateCreateDirectOrderInput(req.body);
+    if (!validation.isValid) {
+      return next(new ApiError(400, validation.error));
+    }
+
+    const {
+      customer_account_id,
+      customer_name,
+      customer_phone,
+      customer_address,
+      deposit_amount,
+      delivery_date,
+      note,
+      items,
+    } = validation.value;
+
+    const order = await createDirectOrderModel({
+      customerAccountId: customer_account_id,
+      customerName: customer_name,
+      customerPhone: customer_phone,
+      customerAddress: customer_address,
+      depositAmount: deposit_amount,
+      deliveryDate: delivery_date,
+      note,
+      items,
+      assignedTo: req.user?.sub,
+      createBy: req.user?.email || "STAFF",
+    });
+
+    const orderDTO = toOrderDTO(order);
+    const responsePayload = buildSuccessResponse({
+      status: 201,
+      message: "Tạo đơn hàng trực tiếp thành công",
+      data: orderDTO,
+      req,
+    });
+    responsePayload.order = orderDTO;
+    return res.status(201).json(responsePayload);
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return next(error);
+    }
+    if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) {
+      return next(new ApiError(error.statusCode, error.detail || error.message));
+    }
+    const apiError = new ApiError(500, "Lỗi hệ thống khi tạo đơn hàng trực tiếp.");
+    apiError.cause = error;
+    return next(apiError);
   }
 }
 
@@ -369,6 +429,7 @@ module.exports = {
   getProductDetail,
   getProductMetadata,
   createOrderFromContract,
+  createDirectOrder,
   getOrders,
   getOrderById,
   deliverOrder,

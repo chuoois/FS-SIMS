@@ -9,6 +9,7 @@
 
 jest.mock('../src/models/CustomerOrderModel', () => ({
   createOrderFromContract: jest.fn(),
+  createDirectOrder: jest.fn(),
   findOrderById: jest.fn(),
   getOrdersWithPagination: jest.fn(),
   confirmDelivery: jest.fn(),
@@ -22,6 +23,7 @@ jest.mock('../src/models/ProductModel', () => ({
 
 const {
   createOrderFromContract: createOrderFromContractModel,
+  createDirectOrder: createDirectOrderModel,
   findOrderById: findOrderByIdModel,
   getOrdersWithPagination: getOrdersModel,
   confirmDelivery: confirmDeliveryModel,
@@ -35,6 +37,7 @@ const {
 
 const {
   createOrderFromContract,
+  createDirectOrder,
   getOrders,
   getOrderById,
   deliverOrder,
@@ -42,6 +45,7 @@ const {
   getWarehouseProducts,
   getProductDetail,
 } = require('../src/controllers/saleOrderController');
+const { ApiError } = require('../src/utils/ApiError');
 const { buildOrderSettlementUpdate } = require('../src/utils/saleOrderValidator');
 
 function createResponse() {
@@ -427,6 +431,98 @@ describe('saleOrderController', () => {
       );
       expect(findProductById).toHaveBeenCalledTimes(1);
       expect(findProductById).toHaveBeenCalledWith(1);
+    });
+  });
+
+  describe('createDirectOrder', () => {
+    test('UTCID01 - SALE creates direct retail order without contract (<= 10,000,000 VND) returns 201', async () => {
+      const req = createRequest({
+        body: {
+          customer_name: 'Nguyen Van An',
+          customer_phone: '0909123456',
+          deposit_amount: 2500000,
+          delivery_date: getFutureDateString(1),
+          items: [{ productId: 2, quantity: 1, unitPrice: 2500000 }],
+        },
+      });
+      const res = createResponse();
+      const next = jest.fn();
+
+      createDirectOrderModel.mockResolvedValue({
+        order_id: 210,
+        order_code: 'ORD-20261208-0210',
+        order_type: 'READY',
+        contract_id: null,
+        contact_name: 'Nguyen Van An',
+        contact_phone: '0909123456',
+        total_amount: 2500000,
+        deposit_amount: 2500000,
+        paid_amount: 2500000,
+        status: 'CONFIRMED',
+        items: [],
+      });
+
+      await createDirectOrder(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(createDirectOrderModel).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerName: 'Nguyen Van An',
+          customerPhone: '0909123456',
+          depositAmount: 2500000,
+        })
+      );
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 201,
+          data: expect.objectContaining({
+            orderCode: 'ORD-20261208-0210',
+            contractId: null,
+            totalAmount: 2500000,
+          }),
+        })
+      );
+    });
+
+    test('UTCID02 - forwards 400 ApiError when total amount exceeds 10,000,000 VND', async () => {
+      const req = createRequest({
+        body: {
+          customer_name: 'Nguyen Van An',
+          customer_phone: '0909123456',
+          items: [{ productId: 1, quantity: 1, unitPrice: 12000000 }],
+        },
+      });
+      const res = createResponse();
+      const next = jest.fn();
+
+      await createDirectOrder(req, res, next);
+
+      expect(createDirectOrderModel).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+    });
+
+    test('UTCID03 - forwards 409 ApiError when model reports insufficient stock', async () => {
+      const req = createRequest({
+        body: {
+          customer_name: 'Nguyen Van An',
+          customer_phone: '0909123456',
+          items: [{ productId: 2, quantity: 2, unitPrice: 2500000 }],
+        },
+      });
+      const res = createResponse();
+      const next = jest.fn();
+      const stockErr = new Error('Sản phẩm trong kho chỉ còn 1');
+      stockErr.statusCode = 409;
+      createDirectOrderModel.mockRejectedValue(stockErr);
+
+      await createDirectOrder(req, res, next);
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
+      expect(next.mock.calls[0][0].statusCode).toBe(409);
     });
   });
 });

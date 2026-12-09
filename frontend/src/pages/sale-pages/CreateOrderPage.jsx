@@ -43,11 +43,14 @@ import {
   createOfflineContract,
   signContract,
   createOrderFromContract,
+  createDirectOrder,
   getSaleCustomers,
   uploadContractProof,
 } from '../../services/saleOrderService';
 import { TablePagination } from '../../components/common/TablePagination';
 import { formatVND, formatDateVN } from '../../utils/formatters';
+
+const DIRECT_ORDER_MAX_AMOUNT = 10000000;
 
 // Tính ngày hẹn giao tối thiểu (cách hôm nay ít nhất 10 ngày)
 const getMinDeliveryDate = (days = 10) => {
@@ -65,6 +68,7 @@ const formatDateInputStr = (dateObj) => {
 
 export const CreateOrderPage = () => {
   const navigate = useNavigate();
+  const todayStr = useMemo(() => formatDateInputStr(new Date()), []);
   const minDeliveryDate = useMemo(() => getMinDeliveryDate(10), []);
   const minDeliveryDateStr = useMemo(() => formatDateInputStr(minDeliveryDate), [minDeliveryDate]);
 
@@ -121,6 +125,8 @@ export const CreateOrderPage = () => {
     signedPlace: 'Cửa hàng Góc Nhà',
     note: '',
   });
+  const [orderMode, setOrderMode] = useState('CONTRACT'); // 'DIRECT' | 'CONTRACT'
+  const [hasUserChosenMode, setHasUserChosenMode] = useState(false);
 
   // Autocomplete khách hàng
   const [customerSuggestions, setCustomerSuggestions] = useState([]);
@@ -401,9 +407,24 @@ export const CreateOrderPage = () => {
     );
   }, [cartItems]);
 
-  // Tự động tính tiền cọc 30% cho đơn > 10 triệu
+  const requiresContract = totalAmount > DIRECT_ORDER_MAX_AMOUNT;
+  const isDirectOrder = cartItems.length > 0 && !requiresContract && orderMode === 'DIRECT';
+
+  // Tự động đồng bộ hình thức xuất đơn & tiền cọc theo tổng giá trị đơn hàng
   useEffect(() => {
-    if (totalAmount > 10000000) {
+    if (cartItems.length === 0) {
+      setOrderMode('CONTRACT');
+      setHasUserChosenMode(false);
+    } else if (totalAmount > DIRECT_ORDER_MAX_AMOUNT) {
+      setOrderMode('CONTRACT');
+      setHasUserChosenMode(false);
+    } else if (!hasUserChosenMode) {
+      setOrderMode('DIRECT');
+    }
+  }, [cartItems.length, totalAmount, hasUserChosenMode]);
+
+  useEffect(() => {
+    if (totalAmount > DIRECT_ORDER_MAX_AMOUNT) {
       const defaultDeposit = Math.round(totalAmount * 0.3);
       setCustomerInfo((prev) => ({ ...prev, depositAmount: defaultDeposit }));
     } else {
@@ -411,7 +432,7 @@ export const CreateOrderPage = () => {
     }
   }, [totalAmount]);
 
-  // ── BƯỚC 1: TẠO HỢP ĐỒNG ─────────────────────────────────────
+  // ── BƯỚC 1: TẠO ĐƠN TRỰC TIẾP HOẶC LẬP HỢP ĐỒNG ────────────
   const handleStartContractCreation = async (e) => {
     e.preventDefault();
 
@@ -430,65 +451,111 @@ export const CreateOrderPage = () => {
       return;
     }
 
-    if (!customerInfo.deliveryDate) {
+    if (!isDirectOrder && !customerInfo.deliveryDate) {
       toast.error('Vui lòng chọn ngày hẹn giao hàng');
       return;
     }
 
-    const selectedDeliveryDate = new Date(customerInfo.deliveryDate);
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const targetDate = new Date(
-      selectedDeliveryDate.getFullYear(),
-      selectedDeliveryDate.getMonth(),
-      selectedDeliveryDate.getDate()
-    );
-    const diffDays = Math.round((targetDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-
-    if (diffDays < 0) {
-      toast.error('Ngày hẹn giao hàng không thể ở trong quá khứ');
-      return;
-    }
-
-    if (diffDays < 10) {
-      toast.error(
-        `Ngày hẹn giao hàng phải cách hôm nay ít nhất 10 ngày (sớm nhất từ ngày ${formatDateVN(minDeliveryDate)})`
+    if (customerInfo.deliveryDate) {
+      const selectedDeliveryDate = new Date(customerInfo.deliveryDate);
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const targetDate = new Date(
+        selectedDeliveryDate.getFullYear(),
+        selectedDeliveryDate.getMonth(),
+        selectedDeliveryDate.getDate()
       );
-      return;
+      const diffDays = Math.round((targetDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+
+      if (diffDays < 0) {
+        toast.error('Ngày hẹn giao hàng không thể ở trong quá khứ');
+        return;
+      }
+
+      if (!isDirectOrder && diffDays < 10) {
+        toast.error(
+          `Ngày hẹn giao hàng phải cách hôm nay ít nhất 10 ngày (sớm nhất từ ngày ${formatDateVN(minDeliveryDate)})`
+        );
+        return;
+      }
     }
 
-    const minRequiredDeposit = totalAmount > 10000000 ? Math.round(totalAmount * 0.3) : 0;
-    if (totalAmount > 10000000 && Number(customerInfo.depositAmount) < minRequiredDeposit) {
+    const depositNum = Number(customerInfo.depositAmount) || 0;
+    const minRequiredDeposit =
+      totalAmount > DIRECT_ORDER_MAX_AMOUNT ? Math.round(totalAmount * 0.3) : 0;
+    if (totalAmount > DIRECT_ORDER_MAX_AMOUNT && depositNum < minRequiredDeposit) {
       toast.error(
         `Đơn hàng trên 10 triệu yêu cầu đặt cọc tối thiểu 30% (${formatVND(minRequiredDeposit)})`
       );
       return;
     }
 
-    if (customerInfo.depositAmount > totalAmount) {
-      toast.error('Số tiền đặt cọc không được lớn hơn tổng giá trị đơn hàng');
+    if (depositNum < 0) {
+      toast.error('Số tiền thanh toán trước không được âm');
       return;
     }
 
+    if (depositNum > totalAmount) {
+      toast.error(
+        isDirectOrder
+          ? 'Số tiền thanh toán trước không được lớn hơn tổng giá trị đơn hàng'
+          : 'Số tiền đặt cọc không được lớn hơn tổng giá trị đơn hàng'
+      );
+      return;
+    }
+
+    const basePayload = {
+      customer_account_id: customerInfo.customerAccountId || null,
+      customer_name: customerInfo.customerName.trim(),
+      customer_phone: customerInfo.customerPhone.trim(),
+      customer_address: customerInfo.customerAddress.trim() || null,
+      deposit_amount: depositNum,
+      delivery_date: customerInfo.deliveryDate || null,
+      note: customerInfo.note.trim() || null,
+      items: cartItems.map((it) => ({
+        productId: it.product.productId,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+      })),
+    };
+
     try {
       setIsSubmittingContract(true);
-      const payload = {
-        customer_account_id: customerInfo.customerAccountId || null,
-        customer_name: customerInfo.customerName.trim(),
-        customer_phone: customerInfo.customerPhone.trim(),
-        customer_address: customerInfo.customerAddress.trim() || null,
-        deposit_amount: Number(customerInfo.depositAmount) || 0,
-        delivery_date: customerInfo.deliveryDate || null,
+
+      if (isDirectOrder) {
+        const res = await createDirectOrder(basePayload);
+        const createdOrder = res?.data ?? res?.order;
+        const orderCode = createdOrder?.orderCode || '';
+        toast.success(
+          orderCode
+            ? `Đã tạo đơn hàng ${orderCode} trực tiếp (không cần hợp đồng)!`
+            : 'Đã tạo đơn hàng trực tiếp thành công!'
+        );
+        setCartItems([]);
+        sessionStorage.removeItem('pos_cart_items');
+        setSelectedCustomer(null);
+        setHasUserChosenMode(false);
+        setOrderMode('CONTRACT');
+        setCustomerInfo({
+          customerAccountId: null,
+          customerName: '',
+          customerPhone: '',
+          customerAddress: '',
+          deliveryDate: '',
+          depositAmount: 0,
+          signedPlace: 'Cửa hàng Góc Nhà',
+          note: '',
+        });
+        fetchProducts();
+        return;
+      }
+
+      const contractPayload = {
+        ...basePayload,
         signed_place: customerInfo.signedPlace.trim() || 'Cửa hàng Góc Nhà',
-        note: customerInfo.note.trim() || null,
-        items: cartItems.map((it) => ({
-          productId: it.product.productId,
-          quantity: it.quantity,
-          unitPrice: it.unitPrice,
-        })),
       };
 
-      const res = await createOfflineContract(payload);
+      const res = await createOfflineContract(contractPayload);
       if (res.data) {
         setCurrentContract(res.data);
         setOrderCreatedResult(null);
@@ -498,8 +565,13 @@ export const CreateOrderPage = () => {
         toast.success('Đã lập hợp đồng thành công! Vui lòng in biên bản để ký bút mực.');
       }
     } catch (err) {
-      console.error('Lỗi tạo hợp đồng:', err);
-      toast.error(err.response?.data?.message || err.message || 'Không thể tạo hợp đồng');
+      console.error('Lỗi tạo giao dịch tại quầy:', err);
+      toast.error(
+        err.response?.data?.detail ||
+          err.response?.data?.message ||
+          err.message ||
+          (isDirectOrder ? 'Không thể tạo đơn hàng trực tiếp' : 'Không thể tạo hợp đồng')
+      );
     } finally {
       setIsSubmittingContract(false);
     }
@@ -773,13 +845,13 @@ export const CreateOrderPage = () => {
                   <span className="font-bold text-stone-900 font-mono">{formatVND(totalAmount)}</span>
                 </div>
                 <div className="flex items-center justify-between text-stone-600">
-                  <span>Tiền đặt cọc:</span>
+                  <span>{isDirectOrder ? 'Khách thanh toán trước:' : 'Tiền đặt cọc:'}</span>
                   <span className="font-semibold text-emerald-800 font-mono">
                     {formatVND(customerInfo.depositAmount)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between border-t border-stone-200 pt-2 text-stone-900 font-bold">
-                  <span>Còn lại thu khi giao hàng:</span>
+                  <span>{isDirectOrder ? 'Còn lại cần thu:' : 'Còn lại thu khi giao hàng:'}</span>
                   <span className="font-mono text-stone-900">
                     {formatVND(Math.max(0, totalAmount - (customerInfo.depositAmount || 0)))}
                   </span>
@@ -793,10 +865,79 @@ export const CreateOrderPage = () => {
             onSubmit={handleStartContractCreation}
             className="flex flex-col rounded-xl border border-stone-200 bg-white p-4 shadow-xs space-y-4"
           >
+            {/* Hình thức xuất đơn */}
+            <div className="rounded-lg border border-stone-200 bg-stone-50/70 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-stone-700">
+                  Hình thức xuất đơn
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    requiresContract
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                      : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  }`}
+                >
+                  {requiresContract ? 'Đơn > 10 triệu: Bắt buộc HĐ' : 'Đơn lẻ ≤ 10 triệu'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  disabled={requiresContract || cartItems.length === 0}
+                  aria-pressed={isDirectOrder}
+                  onClick={() => {
+                    setOrderMode('DIRECT');
+                    setHasUserChosenMode(true);
+                  }}
+                  className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 disabled:cursor-not-allowed disabled:opacity-50 ${
+                    isDirectOrder
+                      ? 'border-amber-900 bg-amber-50/80 text-stone-900 ring-1 ring-amber-900'
+                      : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                  }`}
+                >
+                  <span className="text-xs font-semibold">Đơn trực tiếp (Không HĐ)</span>
+                  <span className="text-[10px] text-stone-500 mt-0.5">
+                    Xuất đơn ngay cho khách lẻ ≤ 10tr
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={!isDirectOrder}
+                  onClick={() => {
+                    setOrderMode('CONTRACT');
+                    setHasUserChosenMode(true);
+                  }}
+                  className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${
+                    !isDirectOrder
+                      ? 'border-amber-900 bg-amber-50/80 text-stone-900 ring-1 ring-amber-900'
+                      : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                  }`}
+                >
+                  <span className="text-xs font-semibold">Lập hợp đồng mua bán</span>
+                  <span className="text-[10px] text-stone-500 mt-0.5">
+                    In biên bản A4 &amp; lưu chữ ký
+                  </span>
+                </button>
+              </div>
+
+              {requiresContract && (
+                <p className="text-[11px] font-medium text-rose-700">
+                  Tổng giá trị đơn hàng vượt quá 10.000.000 ₫ — bắt buộc lập và ký hợp đồng trước khi tạo đơn.
+                </p>
+              )}
+            </div>
+
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div>
                 <h2 className="text-xs font-bold text-stone-900">Thông tin khách hàng &amp; giao nhận</h2>
-                <p className="text-[11px] text-stone-500">Ghi nhận thông tin đại diện ký hợp đồng mua lẻ</p>
+                <p className="text-[11px] text-stone-500">
+                  {isDirectOrder
+                    ? 'Ghi nhận thông tin khách hàng nhận đơn bán lẻ tại quầy'
+                    : 'Ghi nhận thông tin đại diện ký hợp đồng mua lẻ'}
+                </p>
               </div>
               <button
                 type="button"
@@ -928,12 +1069,16 @@ export const CreateOrderPage = () => {
               {/* Địa chỉ giao hàng */}
               <div>
                 <label className="block text-xs font-medium text-stone-700 mb-1">
-                  Địa chỉ giao hàng <span className="text-rose-600">*</span>
+                  Địa chỉ giao hàng {!isDirectOrder && <span className="text-rose-600">*</span>}
                 </label>
                 <input
                   type="text"
-                  required
-                  placeholder="Số nhà, tên đường, phường/xã, quận/huyện..."
+                  required={!isDirectOrder}
+                  placeholder={
+                    isDirectOrder
+                      ? 'Số nhà, tên đường... (bỏ trống nếu nhận trực tiếp tại quầy)'
+                      : 'Số nhà, tên đường, phường/xã, quận/huyện...'
+                  }
                   value={customerInfo.customerAddress}
                   onChange={(e) =>
                     setCustomerInfo((prev) => ({ ...prev, customerAddress: e.target.value }))
@@ -947,14 +1092,16 @@ export const CreateOrderPage = () => {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-medium text-stone-700">
-                      Ngày hẹn giao <span className="text-rose-600">*</span>
+                      Ngày hẹn giao {!isDirectOrder && <span className="text-rose-600">*</span>}
                     </label>
-                    <span className="text-[10px] text-stone-500">&ge; 10 ngày</span>
+                    <span className="text-[10px] text-stone-500">
+                      {isDirectOrder ? 'Tùy chọn (≥ hôm nay)' : '≥ 10 ngày'}
+                    </span>
                   </div>
                   <input
                     type="date"
-                    required
-                    min={minDeliveryDateStr}
+                    required={!isDirectOrder}
+                    min={isDirectOrder ? todayStr : minDeliveryDateStr}
                     value={customerInfo.deliveryDate}
                     onChange={(e) =>
                       setCustomerInfo((prev) => ({
@@ -969,11 +1116,31 @@ export const CreateOrderPage = () => {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-medium text-stone-700">
-                      Tiền đặt cọc (VND)
+                      {isDirectOrder ? 'Thanh toán trước (VND)' : 'Tiền đặt cọc (VND)'}
                     </label>
-                    {totalAmount > 10000000 && (
+                    {totalAmount > DIRECT_ORDER_MAX_AMOUNT ? (
                       <span className="text-[10px] text-emerald-800 font-semibold">Tối thiểu 30%</span>
-                    )}
+                    ) : isDirectOrder ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setCustomerInfo((prev) => ({ ...prev, depositAmount: 0 }))}
+                          className="text-[10px] font-medium text-stone-600 underline hover:text-stone-900"
+                        >
+                          0 đ
+                        </button>
+                        <span className="text-stone-300">|</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCustomerInfo((prev) => ({ ...prev, depositAmount: totalAmount }))
+                          }
+                          className="text-[10px] font-semibold text-amber-900 underline hover:text-amber-950"
+                        >
+                          Thu đủ 100%
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                   <input
                     type="number"
@@ -1011,9 +1178,15 @@ export const CreateOrderPage = () => {
                 <button
                   type="submit"
                   disabled={cartItems.length === 0 || isSubmittingContract}
-                  className="w-full rounded-lg bg-amber-900 py-2.5 text-xs font-semibold text-white transition hover:bg-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="w-full rounded-lg bg-amber-900 py-2.5 text-xs font-semibold text-white transition motion-reduce:transition-none hover:bg-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {isSubmittingContract ? 'Đang tạo hợp đồng...' : 'Tạo hợp đồng bán hàng tại quầy'}
+                  {isSubmittingContract
+                    ? isDirectOrder
+                      ? 'Đang tạo đơn hàng...'
+                      : 'Đang tạo hợp đồng...'
+                    : isDirectOrder
+                      ? 'Tạo đơn hàng trực tiếp'
+                      : 'Tạo hợp đồng bán hàng tại quầy'}
                 </button>
               </div>
             </div>

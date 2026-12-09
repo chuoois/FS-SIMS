@@ -234,4 +234,65 @@ describe('RequestsPage Component', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith('/sale/requests/create?editId=203');
   });
+
+  it('defaults READY request <= 10,000,000 VND to direct order without contract and locks if > 10M', async () => {
+    saleOrderService.convertRequestToOrder.mockResolvedValue({
+      status: 201,
+      data: {
+        orderId: 601,
+        orderCode: 'ORD-20261208-0601',
+        contractId: null,
+        totalAmount: 9200000,
+      },
+    });
+
+    render(<RequestsPage />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByText('REQ-20261124-0002')).toBeInTheDocument();
+    });
+
+    const readyRow = screen.getByText('REQ-20261124-0002').closest('tr');
+    const convertBtn = within(readyRow).getByRole('button', { name: /Tạo HĐ \/ Đơn/i });
+    await user.click(convertBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Chuyển yêu cầu thành Đơn hàng' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Đơn trực tiếp \(Không hợp đồng\)/i })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    // Submit directly as order without contract
+    await user.click(screen.getByRole('button', { name: 'Tạo đơn hàng trực tiếp' }));
+
+    await waitFor(() => {
+      expect(saleOrderService.convertRequestToOrder).toHaveBeenCalledWith(
+        202,
+        expect.objectContaining({
+          customerName: 'Lê Thu Hương',
+          customerPhone: '0977665544',
+        })
+      );
+      expect(saleOrderService.convertRequestToContract).not.toHaveBeenCalled();
+    });
+
+    // Re-open modal and increase quantity from 1 -> 2 (18,400,000 > 10,000,000) => auto-locks to contract
+    await waitFor(() => {
+      expect(screen.getByText('REQ-20261124-0002')).toBeInTheDocument();
+    });
+    const refreshedReadyRow = screen.getByText('REQ-20261124-0002').closest('tr');
+    await user.click(within(refreshedReadyRow).getByRole('button', { name: /Tạo HĐ \/ Đơn/i }));
+    await screen.findByRole('heading', { name: 'Chuyển yêu cầu thành Đơn hàng' });
+    const itemTitle = screen.getByText('Kệ tivi gỗ óc chó cao cấp');
+    const itemRow = itemTitle.closest('div').parentElement;
+    const rowButtons = within(itemRow).getAllByRole('button');
+    // rowButtons: [minus, plus, delete]
+    await user.click(rowButtons[1]);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Chuyển yêu cầu thành Hợp đồng' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Đơn trực tiếp \(Không hợp đồng\)/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Tạo hợp đồng' })).toBeInTheDocument();
+    });
+  });
 });

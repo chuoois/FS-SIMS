@@ -23,6 +23,7 @@ const {
   getRequests,
   getRequestById,
   convertRequestToContract,
+  convertRequestToOrder,
   createSalesRequest,
   updateSalesRequest,
   updateDesignFile,
@@ -37,6 +38,7 @@ const {
   getProductDetail,
   getProductMetadata,
   createOrderFromContract,
+  createDirectOrder,
   getOrders,
   getOrderById,
   deliverOrder,
@@ -102,6 +104,7 @@ router.get('/contracts', getContracts);
 router.get('/contracts/:id', getContractById);
 
 // ── Luồng Đơn hàng (Order) ────────────────────────────────
+router.post('/orders/direct', createDirectOrder);
 router.post('/orders/from-contract/:contractId', createOrderFromContract);
 router.get('/orders', getOrders);
 router.get('/orders/:id', getOrderById);
@@ -114,6 +117,7 @@ router.get('/requests/:id', getRequestById);
 router.post('/requests', createSalesRequest);
 router.put('/requests/:id', updateSalesRequest);
 router.post('/requests/:id/convert-to-contract', convertRequestToContract);
+router.post('/requests/:id/convert-to-order', convertRequestToOrder);
 router.patch(
   '/requests/:id/design',
   requireRole('OWNER'),

@@ -16,6 +16,7 @@ const {
   getRequestsWithPagination: getRequestsModel,
   findRequestById: findRequestByIdModel,
   convertRequestToContract: convertRequestToContractModel,
+  convertRequestToOrder: convertRequestToOrderModel,
   updateDesignFile: updateDesignFileModel,
   deleteDesignImage: deleteDesignImageModel,
   createSalesOrderRequest,
@@ -31,12 +32,14 @@ const { buildSuccessResponse } = require('../utils/successResponse');
 
 const {
   validateCreateOfflineContractInput,
+  validateConvertRequestToOrderInput,
   validateSignContractInput,
   validateCreateSalesRequestInput,
   validateCancelRequestInput,
   validateFinalizeQuoteInput,
   validateSubmitDesignAndQuoteInput,
   toContractDTO,
+  toOrderDTO,
 } = require('../utils/saleOrderValidator');
 
 /**
@@ -817,6 +820,67 @@ async function cancelRequest(req, res, next) {
   }
 }
 
+/**
+ * POST /api/sale-orders/requests/:id/convert-to-order
+ * Chuyển trực tiếp yêu cầu hàng có sẵn (READY, <= 10.000.000 VNĐ) thành Đơn hàng không cần hợp đồng
+ */
+async function convertRequestToOrder(req, res, next) {
+  try {
+    const requestId = parseInt(req.params?.id, 10);
+    if (!requestId || isNaN(requestId) || requestId <= 0) {
+      return next(new ApiError(400, 'Mã yêu cầu không hợp lệ.'));
+    }
+
+    const validation = validateConvertRequestToOrderInput(req.body);
+    if (!validation.isValid) {
+      return next(new ApiError(400, validation.error));
+    }
+
+    const {
+      customer_name,
+      customer_phone,
+      customer_address,
+      items,
+      deposit_amount,
+      delivery_date,
+      note,
+    } = validation.value;
+
+    const order = await convertRequestToOrderModel({
+      requestId,
+      customerName: customer_name,
+      customerPhone: customer_phone,
+      customerAddress: customer_address,
+      items,
+      depositAmount: deposit_amount,
+      deliveryDate: delivery_date,
+      note,
+      assignedTo: req.user?.sub,
+      createBy: req.user?.email || 'STAFF',
+    });
+
+    const orderDTO = toOrderDTO(order);
+    const responsePayload = buildSuccessResponse({
+      status: 201,
+      message: 'Chuyển yêu cầu thành đơn hàng trực tiếp thành công',
+      data: orderDTO,
+      req,
+    });
+    responsePayload.order = orderDTO;
+    return res.status(201).json(responsePayload);
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return next(error);
+    }
+    if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) {
+      return next(new ApiError(error.statusCode, error.detail || error.message));
+    }
+    const apiError = new ApiError(500, 'Lỗi hệ thống khi chuyển yêu cầu thành đơn hàng.');
+    apiError.cause = error;
+    return next(apiError);
+  }
+}
+
 module.exports = {
   toRequestDTO,
   createOfflineContract,
@@ -826,6 +890,7 @@ module.exports = {
   getRequests,
   getRequestById,
   convertRequestToContract,
+  convertRequestToOrder,
   updateDesignFile,
   deleteDesignImage,
   finalizeRequestQuote,
