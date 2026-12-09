@@ -6,6 +6,264 @@
 
 const PHONE_REGEX = /^[0-9+\-\s()]{7,20}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DIRECT_ORDER_MAX_AMOUNT = 10000000;
+
+function parseContactFields(data = {}, { requireName = true, requirePhone = true } = {}) {
+  const rawName = data.customer_name ?? data.customerName;
+  const rawPhone = data.customer_phone ?? data.customerPhone;
+
+  let trimmedName = null;
+  if (rawName !== undefined && rawName !== null && String(rawName).trim() !== '') {
+    if (typeof rawName !== 'string') {
+      return { error: 'Họ tên khách hàng không hợp lệ.' };
+    }
+    trimmedName = rawName.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 150) {
+      return { error: 'Họ tên khách hàng phải từ 2 đến 150 ký tự.' };
+    }
+  } else if (requireName) {
+    return { error: 'Họ tên khách hàng là bắt buộc và không được để trống.' };
+  }
+
+  let trimmedPhone = null;
+  if (rawPhone !== undefined && rawPhone !== null && String(rawPhone).trim() !== '') {
+    if (typeof rawPhone !== 'string') {
+      return { error: 'Số điện thoại khách hàng không hợp lệ.' };
+    }
+    trimmedPhone = rawPhone.trim();
+    if (!PHONE_REGEX.test(trimmedPhone)) {
+      return { error: 'Số điện thoại không hợp lệ (từ 7 đến 20 ký tự số).' };
+    }
+  } else if (requirePhone) {
+    return { error: 'Số điện thoại khách hàng là bắt buộc.' };
+  }
+
+  return { customerName: trimmedName, customerPhone: trimmedPhone };
+}
+
+function parseDeliveryDateField(
+  rawDate,
+  {
+    required = false,
+    minDays = 0,
+    requiredMessage = 'Ngày hẹn giao hàng là bắt buộc.',
+    minDaysMessage = `Ngày hẹn giao hàng phải cách thời điểm tạo đơn ít nhất ${minDays} ngày.`,
+  } = {}
+) {
+  if (rawDate === undefined || rawDate === null || String(rawDate).trim() === '') {
+    if (required) {
+      return { error: requiredMessage };
+    }
+    return { value: null };
+  }
+  const trimmed = String(rawDate).trim();
+  const dateObj = new Date(trimmed);
+  if (isNaN(dateObj.getTime())) {
+    return { error: 'Ngày hẹn giao hàng không đúng định dạng.' };
+  }
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const target = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
+  const diffDays = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) {
+    return { error: 'Ngày hẹn giao hàng không thể ở trong quá khứ.' };
+  }
+  if (minDays > 0 && diffDays < minDays) {
+    return { error: minDaysMessage };
+  }
+  return { value: trimmed };
+}
+
+function validateCreateDirectOrderInput(data = {}) {
+  const contactResult = parseContactFields(data, { requireName: true, requirePhone: true });
+  if (contactResult.error) {
+    return { isValid: false, error: contactResult.error };
+  }
+
+  const rawDeposit =
+    data.deposit_amount ?? data.depositAmount ?? data.paid_amount ?? data.paidAmount;
+  const deposit =
+    rawDeposit !== undefined && rawDeposit !== null && rawDeposit !== ''
+      ? Number(rawDeposit)
+      : 0;
+  if (isNaN(deposit) || deposit < 0) {
+    return { isValid: false, error: 'Số tiền thanh toán trước phải là số không âm.' };
+  }
+
+  const dateResult = parseDeliveryDateField(data.delivery_date ?? data.deliveryDate, {
+    required: false,
+    minDays: 0,
+  });
+  if (dateResult.error) {
+    return { isValid: false, error: dateResult.error };
+  }
+
+  const { items } = data;
+  if (!Array.isArray(items) || items.length === 0) {
+    return { isValid: false, error: 'Đơn hàng phải có ít nhất một sản phẩm được chọn.' };
+  }
+
+  const validatedItems = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i] || {};
+    const productId = parseInt(item.product_id || item.productId, 10);
+    const quantity = parseInt(item.quantity, 10);
+    const rawPrice = item.unit_price ?? item.unitPrice ?? item.price;
+    const unitPrice = rawPrice !== undefined && rawPrice !== null && rawPrice !== '' ? Number(rawPrice) : null;
+
+    if (!productId || isNaN(productId) || productId <= 0) {
+      return { isValid: false, error: `Sản phẩm thứ ${i + 1} có mã ID không hợp lệ.` };
+    }
+    if (isNaN(quantity) || quantity <= 0) {
+      return { isValid: false, error: `Số lượng cho sản phẩm thứ ${i + 1} phải lớn hơn 0.` };
+    }
+    if (unitPrice !== null && (isNaN(unitPrice) || unitPrice < 0)) {
+      return { isValid: false, error: `Đơn giá cho sản phẩm thứ ${i + 1} phải là số không âm.` };
+    }
+
+    validatedItems.push({
+      product_id: productId,
+      quantity,
+      unit_price: unitPrice !== null ? Math.round(unitPrice) : null,
+      description: item.description ? String(item.description).trim().slice(0, 500) : null,
+    });
+  }
+
+  const allHavePrice = validatedItems.every((it) => it.unit_price !== null);
+  const totalAmount = allHavePrice
+    ? validatedItems.reduce((acc, curr) => acc + curr.quantity * curr.unit_price, 0)
+    : 0;
+
+  if (allHavePrice) {
+    if (totalAmount <= 0) {
+      return { isValid: false, error: 'Tổng giá trị đơn hàng phải lớn hơn 0.' };
+    }
+    if (totalAmount > DIRECT_ORDER_MAX_AMOUNT) {
+      return {
+        isValid: false,
+        error: `Đơn hàng trên ${DIRECT_ORDER_MAX_AMOUNT.toLocaleString('vi-VN')} VNĐ bắt buộc phải lập và ký hợp đồng trước khi tạo đơn.`,
+      };
+    }
+    if (deposit > totalAmount) {
+      return {
+        isValid: false,
+        error: 'Số tiền thanh toán trước không được vượt quá tổng giá trị đơn hàng.',
+      };
+    }
+  }
+
+  const rawAddress = data.customer_address ?? data.customerAddress;
+  const rawAccountId = data.customer_account_id ?? data.customerAccountId;
+  const rawNote = data.note;
+
+  return {
+    isValid: true,
+    value: {
+      customer_account_id: rawAccountId ? parseInt(rawAccountId, 10) || null : null,
+      customer_name: contactResult.customerName,
+      customer_phone: contactResult.customerPhone,
+      customer_address: rawAddress ? String(rawAddress).trim().slice(0, 255) : null,
+      deposit_amount: Math.round(deposit),
+      total_amount: totalAmount,
+      delivery_date: dateResult.value,
+      note: rawNote ? String(rawNote).trim().slice(0, 500) : null,
+      items: validatedItems,
+    },
+  };
+}
+
+function validateConvertRequestToOrderInput(data = {}) {
+  const contactResult = parseContactFields(data, { requireName: false, requirePhone: false });
+  if (contactResult.error) {
+    return { isValid: false, error: contactResult.error };
+  }
+
+  const rawDeposit =
+    data.deposit_amount ?? data.depositAmount ?? data.paid_amount ?? data.paidAmount;
+  const deposit =
+    rawDeposit !== undefined && rawDeposit !== null && rawDeposit !== ''
+      ? Number(rawDeposit)
+      : 0;
+  if (isNaN(deposit) || deposit < 0) {
+    return { isValid: false, error: 'Số tiền thanh toán trước phải là số không âm.' };
+  }
+
+  const dateResult = parseDeliveryDateField(data.delivery_date ?? data.deliveryDate, {
+    required: false,
+    minDays: 0,
+  });
+  if (dateResult.error) {
+    return { isValid: false, error: dateResult.error };
+  }
+
+  let validatedItems = undefined;
+  if (data.items !== undefined && data.items !== null) {
+    if (!Array.isArray(data.items) || data.items.length === 0) {
+      return { isValid: false, error: 'Đơn hàng phải có ít nhất một sản phẩm được chọn.' };
+    }
+    validatedItems = [];
+    let sumKnownPrices = 0;
+    let allKnownPrices = true;
+
+    for (let i = 0; i < data.items.length; i++) {
+      const item = data.items[i] || {};
+      const quantity = parseInt(item.quantity, 10);
+      if (isNaN(quantity) || quantity <= 0) {
+        return { isValid: false, error: `Số lượng cho sản phẩm thứ ${i + 1} phải lớn hơn 0.` };
+      }
+
+      const rawPrice = item.unit_price ?? item.unitPrice ?? item.price;
+      let unitPrice = null;
+      if (rawPrice !== undefined && rawPrice !== null && rawPrice !== '') {
+        unitPrice = Number(rawPrice);
+        if (isNaN(unitPrice) || unitPrice < 0) {
+          return { isValid: false, error: `Đơn giá cho sản phẩm thứ ${i + 1} phải là số không âm.` };
+        }
+        unitPrice = Math.round(unitPrice);
+        sumKnownPrices += quantity * unitPrice;
+      } else {
+        allKnownPrices = false;
+      }
+
+      validatedItems.push({
+        ...item,
+        request_item_id: item.request_item_id || item.requestItemId || null,
+        product_id: item.product_id || item.productId || null,
+        quantity,
+        ...(unitPrice !== null ? { unit_price: unitPrice } : {}),
+      });
+    }
+
+    if (allKnownPrices && sumKnownPrices > DIRECT_ORDER_MAX_AMOUNT) {
+      return {
+        isValid: false,
+        error: `Đơn hàng trên ${DIRECT_ORDER_MAX_AMOUNT.toLocaleString('vi-VN')} VNĐ bắt buộc phải lập và ký hợp đồng trước khi tạo đơn.`,
+      };
+    }
+    if (allKnownPrices && sumKnownPrices > 0 && deposit > sumKnownPrices) {
+      return {
+        isValid: false,
+        error: 'Số tiền thanh toán trước không được vượt quá tổng giá trị đơn hàng.',
+      };
+    }
+  }
+
+  const rawAddress = data.customer_address ?? data.customerAddress;
+  const rawNote = data.note;
+
+  return {
+    isValid: true,
+    value: {
+      customer_name: contactResult.customerName,
+      customer_phone: contactResult.customerPhone,
+      customer_address: rawAddress ? String(rawAddress).trim().slice(0, 255) : null,
+      deposit_amount: Math.round(deposit),
+      delivery_date: dateResult.value,
+      note: rawNote ? String(rawNote).trim().slice(0, 500) : null,
+      items: validatedItems,
+    },
+  };
+}
 
 /**
  * Validate dữ liệu đầu vào khi sale tạo hợp đồng OFFLINE tại quầy
@@ -1032,9 +1290,12 @@ function toRequestDTO(raw) {
 }
 
 module.exports = {
+  DIRECT_ORDER_MAX_AMOUNT,
   OWNER_CANCELLABLE_REQUEST_STATUSES,
   evaluateCancelRequestEligibility,
   validateCreateOfflineContractInput,
+  validateCreateDirectOrderInput,
+  validateConvertRequestToOrderInput,
   validateSignContractInput,
   validateCreateOrderFromContractInput,
   validateCancelRequestInput,

@@ -15,6 +15,7 @@ const { OrderRequestItem } = require('./OrderRequestItemModel');
 const { OrderRequestImage } = require('./OrderRequestImageModel');
 const { CustomerOrderImage } = require('./CustomerOrderImageModel');
 const {
+  DIRECT_ORDER_MAX_AMOUNT,
   buildOrderSettlementUpdate,
   stripInspectionImageTagsFromNote,
 } = require('../utils/saleOrderValidator');
@@ -23,7 +24,7 @@ const CustomerOrder = sequelize.define('CustomerOrder', {
   order_id: { type: DataTypes.BIGINT, allowNull: false, primaryKey: true, autoIncrement: true },
   order_code: { type: DataTypes.STRING(30), allowNull: false },
   order_type: { type: DataTypes.STRING(20), allowNull: false },
-  contract_id: { type: DataTypes.BIGINT, allowNull: false, references: { model: 'contract', key: 'contract_id' } },
+  contract_id: { type: DataTypes.BIGINT, allowNull: true, references: { model: 'contract', key: 'contract_id' } },
   customer_account_id: { type: DataTypes.BIGINT, allowNull: true, references: { model: 'user_account', key: 'user_account_id' } },
   contact_name: { type: DataTypes.STRING(150), allowNull: false },
   contact_phone: { type: DataTypes.STRING(20), allowNull: false },
@@ -274,6 +275,194 @@ async function createOrderFromContract(contractId, { assignedTo, createBy } = {}
 
     await transaction.commit();
 
+    return findOrderById(order.order_id);
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+/**
+ * Tạo đơn hàng bán lẻ trực tiếp tại quầy (KHÔNG qua hợp đồng)
+ * Chỉ áp dụng cho hàng có sẵn (READY) có tổng giá trị <= DIRECT_ORDER_MAX_AMOUNT (10.000.000 VNĐ)
+ */
+async function createDirectOrder({
+  customerAccountId = null,
+  customerName,
+  customerPhone,
+  customerAddress = null,
+  depositAmount = 0,
+  deliveryDate = null,
+  note = null,
+  items = [],
+  assignedTo = null,
+  createBy = null,
+} = {}) {
+  const transaction = await sequelize.transaction();
+  try {
+    if (!Array.isArray(items) || items.length === 0) {
+      const err = new Error('Đơn hàng phải có ít nhất một sản phẩm được chọn.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (customerAccountId) {
+      const customerExists = await UserAccount.findByPk(customerAccountId, { transaction });
+      if (!customerExists) {
+        const err = new Error(`Tài khoản khách hàng (ID ${customerAccountId}) không tồn tại trong hệ thống.`);
+        err.statusCode = 404;
+        throw err;
+      }
+    }
+
+    const qtyByProductId = new Map();
+    for (const item of items) {
+      const pid = Number(item.product_id || item.productId);
+      const qty = Number(item.quantity);
+      if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(qty) || qty <= 0) {
+        const err = new Error('Thông tin sản phẩm hoặc số lượng không hợp lệ.');
+        err.statusCode = 400;
+        throw err;
+      }
+      qtyByProductId.set(pid, (qtyByProductId.get(pid) || 0) + qty);
+    }
+
+    // Lock từng sản phẩm theo thứ tự ID tăng dần để tránh deadlock
+    const sortedProductIds = Array.from(qtyByProductId.keys()).sort((a, b) => a - b);
+    const productMap = new Map();
+    for (const pid of sortedProductIds) {
+      const prod = await Product.findByPk(pid, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!prod) {
+        const err = new Error(`Sản phẩm ID ${pid} không tồn tại.`);
+        err.statusCode = 404;
+        throw err;
+      }
+      if (prod.status !== 'ACTIVE') {
+        const err = new Error(`Sản phẩm "${prod.product_name}" hiện không còn kinh doanh.`);
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const neededQty = qtyByProductId.get(pid) || 0;
+      const currentStock = Number(prod.stock_quantity) || 0;
+      const currentHold = Number(prod.hold_quantity) || 0;
+      const availableStock = Math.max(0, currentStock - currentHold);
+
+      if (availableStock < neededQty) {
+        const err = new Error(
+          `Sản phẩm "${prod.product_name}" trong kho hiện chỉ còn ${availableStock}, không đủ để xuất ${neededQty}.`
+        );
+        err.statusCode = 409;
+        throw err;
+      }
+
+      productMap.set(pid, prod);
+    }
+
+    let calculatedTotal = 0;
+    const orderItemsDraft = items.map((item) => {
+      const pid = Number(item.product_id || item.productId);
+      const qty = Number(item.quantity);
+      const prod = productMap.get(pid);
+      const unitPrice =
+        item.unit_price !== undefined && item.unit_price !== null
+          ? Math.round(Number(item.unit_price))
+          : Math.round(Number(prod.price) || 0);
+
+      if (isNaN(unitPrice) || unitPrice <= 0) {
+        const err = new Error(`Đơn giá sản phẩm "${prod.product_name}" không hợp lệ.`);
+        err.statusCode = 400;
+        throw err;
+      }
+
+      calculatedTotal += qty * unitPrice;
+      return {
+        contract_item_id: null,
+        product_id: prod.product_id,
+        item_name: prod.product_name,
+        description: item.description || prod.description || null,
+        category_id: prod.category_id || null,
+        room_id: prod.room_id || null,
+        material_id: prod.material_id || null,
+        color_id: prod.color_id || null,
+        length_cm: prod.length_cm != null ? Number(prod.length_cm) : null,
+        width_cm: prod.width_cm != null ? Number(prod.width_cm) : null,
+        height_cm: prod.height_cm != null ? Number(prod.height_cm) : null,
+        quantity: qty,
+        unit_price: unitPrice,
+        createby: createBy || null,
+      };
+    });
+
+    if (calculatedTotal <= 0) {
+      const err = new Error('Tổng giá trị đơn hàng phải lớn hơn 0.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (calculatedTotal > DIRECT_ORDER_MAX_AMOUNT) {
+      const err = new Error(
+        `Đơn hàng trên ${DIRECT_ORDER_MAX_AMOUNT.toLocaleString('vi-VN')} VNĐ bắt buộc phải lập và ký hợp đồng trước khi tạo đơn.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const finalDeposit = depositAmount !== undefined && depositAmount !== null
+      ? Math.round(Number(depositAmount))
+      : 0;
+    if (isNaN(finalDeposit) || finalDeposit < 0 || finalDeposit > calculatedTotal) {
+      const err = new Error('Số tiền thanh toán trước không hợp lệ hoặc vượt quá tổng đơn hàng.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    // Trừ stock_quantity trực tiếp (không động vào hold_quantity của các hợp đồng/yêu cầu khác)
+    for (const pid of sortedProductIds) {
+      const prod = productMap.get(pid);
+      const neededQty = qtyByProductId.get(pid) || 0;
+      const currentStock = Number(prod.stock_quantity) || 0;
+      await prod.update(
+        { stock_quantity: Math.max(0, currentStock - neededQty) },
+        { transaction }
+      );
+    }
+
+    const orderCode = await generateNextOrderCode();
+
+    const order = await CustomerOrder.create(
+      {
+        order_code: orderCode,
+        order_type: 'READY',
+        contract_id: null,
+        customer_account_id: customerAccountId || null,
+        contact_name: customerName,
+        contact_phone: customerPhone,
+        delivery_address: customerAddress || null,
+        total_amount: calculatedTotal,
+        deposit_amount: finalDeposit,
+        paid_amount: finalDeposit,
+        status: 'CONFIRMED',
+        expected_date: deliveryDate || null,
+        assigned_to: assignedTo || null,
+        note: note || null,
+        createby: createBy || null,
+      },
+      { transaction }
+    );
+
+    await CustomerOrderItem.bulkCreate(
+      orderItemsDraft.map((itemData) => ({
+        ...itemData,
+        order_id: order.order_id,
+      })),
+      { transaction }
+    );
+
+    await transaction.commit();
     return findOrderById(order.order_id);
   } catch (error) {
     await transaction.rollback();
@@ -1380,6 +1569,7 @@ module.exports = {
   CustomerOrderImage,
   generateNextOrderCode,
   createOrderFromContract,
+  createDirectOrder,
   findOrderById,
   findOrderByCode,
   findOrderByContractId,

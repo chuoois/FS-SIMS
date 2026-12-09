@@ -16,6 +16,7 @@ jest.mock('../src/models/ContractModel', () => ({
 
 jest.mock('../src/models/SaleRequestModel', () => ({
   convertRequestToContract: jest.fn(),
+  convertRequestToOrder: jest.fn(),
   cancelOrderRequest: jest.fn(),
   createSalesOrderRequest: jest.fn(),
   updateSalesOrderRequest: jest.fn(),
@@ -40,6 +41,7 @@ const {
 
 const {
   convertRequestToContract: convertRequestToContractModel,
+  convertRequestToOrder: convertRequestToOrderModel,
   cancelOrderRequest: cancelOrderRequestModel,
   createSalesOrderRequest: createSalesOrderRequestModel,
   updateSalesOrderRequest: updateSalesOrderRequestModel,
@@ -59,6 +61,7 @@ const {
   getContracts,
   getContractById,
   convertRequestToContract,
+  convertRequestToOrder,
   cancelRequest,
   createSalesRequest,
   updateSalesRequest,
@@ -1115,6 +1118,97 @@ describe('saleContractController', () => {
       expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
       expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
       expect(submitOrderRequestDesignAndQuoteModel).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('convertRequestToOrder', () => {
+    test('converts READY request <= 10,000,000 VND directly into order without contract (201)', async () => {
+      const req = createRequest({
+        params: { id: '202' },
+        body: {
+          customerName: 'Le Thu Huong',
+          customerPhone: '0977665544',
+          depositAmount: 9200000,
+          items: [{ request_item_id: 2, product_id: 10, quantity: 1, unit_price: 9200000 }],
+        },
+      });
+      const res = createResponse();
+      const next = jest.fn();
+
+      convertRequestToOrderModel.mockResolvedValue({
+        order_id: 301,
+        order_code: 'ORD-20261208-0301',
+        order_type: 'READY',
+        contract_id: null,
+        contact_name: 'Le Thu Huong',
+        contact_phone: '0977665544',
+        total_amount: 9200000,
+        deposit_amount: 9200000,
+        paid_amount: 9200000,
+        status: 'CONFIRMED',
+        items: [],
+      });
+
+      await convertRequestToOrder(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(convertRequestToOrderModel).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestId: 202,
+          customerName: 'Le Thu Huong',
+          depositAmount: 9200000,
+        })
+      );
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 201,
+          data: expect.objectContaining({
+            orderCode: 'ORD-20261208-0301',
+            contractId: null,
+          }),
+        })
+      );
+    });
+
+    test('forwards 400 ApiError when request amount exceeds 10,000,000 VND', async () => {
+      const req = createRequest({
+        params: { id: '202' },
+        body: {
+          customerName: 'Le Thu Huong',
+          customerPhone: '0977665544',
+          items: [{ request_item_id: 2, product_id: 10, quantity: 2, unit_price: 9200000 }],
+        },
+      });
+      const next = jest.fn();
+
+      await convertRequestToOrder(req, createResponse(), next);
+
+      expect(convertRequestToOrderModel).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+    });
+
+    test('forwards 409 ApiError when model rejects CUSTOM request', async () => {
+      const req = createRequest({
+        params: { id: '204' },
+        body: {
+          customerName: 'Nguyen Gia Bao',
+          customerPhone: '0988112233',
+          items: [{ request_item_id: 4, quantity: 1, unit_price: 8500000 }],
+        },
+      });
+      const next = jest.fn();
+      const customErr = new Error('Yêu cầu CUSTOM bắt buộc lập hợp đồng');
+      customErr.statusCode = 409;
+      convertRequestToOrderModel.mockRejectedValue(customErr);
+
+      await convertRequestToOrder(req, createResponse(), next);
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ApiError);
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 409 });
     });
   });
 });

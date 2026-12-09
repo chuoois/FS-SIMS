@@ -509,7 +509,7 @@ CREATE TABLE IF NOT EXISTS customer_order (
     order_id             BIGINT        NOT NULL AUTO_INCREMENT,
     order_code           VARCHAR(30)   NOT NULL,
     order_type           VARCHAR(20)   NOT NULL,        -- CUSTOM / READY
-    contract_id          BIGINT        NOT NULL,
+    contract_id          BIGINT        NULL DEFAULT NULL, -- NULL với đơn bán lẻ <= 10tr không cần hợp đồng
     customer_account_id  BIGINT        NULL,
     contact_name         VARCHAR(150)  NOT NULL,
     contact_phone        VARCHAR(20)   NOT NULL,

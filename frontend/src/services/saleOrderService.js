@@ -95,6 +95,16 @@ export async function createOrderFromContract(contractId) {
 }
 
 /**
+ * 8b. Tạo đơn hàng bán lẻ trực tiếp tại quầy (<= 10.000.000 VND, không qua hợp đồng)
+ * Chuẩn AGENTS.md / CONVENTIONS.md: Trả về { status, message, data: order }
+ * @returns {Promise<{ status: number, message: string, data: Object }>}
+ */
+export async function createDirectOrder(payload) {
+  const response = await api.post('/sale-orders/orders/direct', payload);
+  return response.data;
+}
+
+/**
  * 9. Lấy danh sách đơn hàng
  * Chuẩn AGENTS.md / CONVENTIONS.md: Trả về { status, message, data: orders, meta: pagination }
  * @returns {Promise<{ status: number, message: string, data: Array, meta?: Object }>}
@@ -141,6 +151,16 @@ export async function getRequestById(requestId) {
  */
 export async function convertRequestToContract(requestId, payload = {}) {
   const response = await api.post(`/sale-orders/requests/${requestId}/convert-to-contract`, payload);
+  return response.data;
+}
+
+/**
+ * 13b. Chuyển trực tiếp yêu cầu READY (<= 10.000.000 VND) thành đơn hàng không cần hợp đồng
+ * Chuẩn AGENTS.md / CONVENTIONS.md: Trả về { status, message, data: order }
+ * @returns {Promise<{ status: number, message: string, data: Object }>}
+ */
+export async function convertRequestToOrder(requestId, payload = {}) {
+  const response = await api.post(`/sale-orders/requests/${requestId}/convert-to-order`, payload);
   return response.data;
 }
 
