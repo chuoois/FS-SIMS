@@ -1,4 +1,4 @@
-﻿
+
 
 # SEQUENCE DIAGRAMS FS-SIMS THEO UC REPORT
 
@@ -18,7 +18,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -80,7 +80,7 @@ deactivate Page
 
 
 
-### Sequence 2.1.2 + 2.1.3 + 2.1.5: Login System
+### Sequence 2.1.2: Customer Login
 
 ```plantuml
 @startuml
@@ -91,84 +91,57 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
 }
 
-actor "User" as User
-participant "LoginPage / StaffLoginPage" as Page #FFE4B5
-participant "API Routes" as Route #FFE4B5
-participant "Controller" as Ctrl #FFE4B5
-participant "Sequelize model" as Model #FFE4B5
+actor "Customer" as User
+participant "LoginPage" as Page #FFE4B5
+participant "authRoutes" as Route #FFE4B5
+participant "authController.login" as Ctrl #FFE4B5
+participant "userAccount.model" as Model #FFE4B5
+participant "refreshToken.model" as TokenModel #FFE4B5
 database "MySQL Database" as DB #FFFFFF
 
-alt Customer login
-  User -> Page : Customer submits email and password
+User -> Page : Nhập email và mật khẩu
 activate Page
-  Page -> Route : POST /api/auth/login
+Page -> Route : POST /api/auth/login
 activate Route
-  Route -> Ctrl : authRoutes -> authController
+Route -> Ctrl : login(req, res, next)
 activate Ctrl
-  Ctrl -> Model : find account; verify password; issue tokens
+Ctrl -> Ctrl : validateLoginInput(req.body); chuẩn hóa email
+Ctrl -> Model : findUserAccountByEmail(email)
 activate Model
-  Model -> DB : Sequelize user_account; refresh_token
+Model -> DB : Sequelize UserAccount.findOne({ where: { email } })
 activate DB
-  DB --> Model : Customer account and token records
+DB --> Model : account hoặc null
 deactivate DB
-  Model --> Ctrl : Account data and tokens
+Model --> Ctrl : account
 deactivate Model
-  Ctrl --> Route : 200 OK + refresh cookie
-deactivate Ctrl
+alt Đăng nhập thành công (ACTIVE, đúng role & mật khẩu)
+  Ctrl -> Ctrl : Kiểm tra status, role không phải staff, bcrypt.compare(...)
+  Ctrl -> Ctrl : Tạo JWT accessToken và rawRefreshToken
+  Ctrl -> TokenModel : createRefreshToken({ userAccountId, token, expiresAt })
+  activate TokenModel
+  TokenModel -> DB : Sequelize RefreshToken.create(...)
+  activate DB
+  DB --> TokenModel : refreshToken record
+  deactivate DB
+  TokenModel --> Ctrl : saved
+  deactivate TokenModel
+  Ctrl --> Route : 200 OK { accessToken, user } + refreshToken cookie
   Route --> Page : HTTP response
-deactivate Route
-  Page --> User : Open the customer session
-deactivate Page
-else Staff login
-  User -> Page : Sales / Owner / Staff Leader submits credentials
-activate Page
-  Page -> Route : POST /api/staff-auth/login
-activate Route
-  Route -> Ctrl : staffAuthRoutes -> staffAuthController
-activate Ctrl
-  Ctrl -> Model : find staff account and role; issue staff tokens
-activate Model
-  Model -> DB : Sequelize user_account; user_role; refresh_token
-activate DB
-  DB --> Model : Staff account, role, and token
-deactivate DB
-  Model --> Ctrl : Staff account and role
-deactivate Model
-  Ctrl --> Route : 200 OK + staff refresh cookie
-deactivate Ctrl
+  Page --> User : Mở phiên đăng nhập khách hàng
+else Lỗi xác thực / tài khoản (400 / 401 / 403 / 404)
+  Ctrl --> Route : Error response
   Route --> Page : HTTP response
-deactivate Route
-  Page --> User : Open the staff workspace for the assigned role
-deactivate Page
-else Refresh session
-  User -> Page : Axios refreshes an expired access token using the refresh cookie
-activate Page
-  Page -> Route : POST /api/auth/refresh
-activate Route
-  Route -> Ctrl : authRoutes -> authController
-activate Ctrl
-  Ctrl -> Model : Find a valid refresh token and its account
-activate Model
-  Model -> DB : Read refresh token and account data
-activate DB
-  DB --> Model : Valid refresh token and active account data
-deactivate DB
-  Model --> Ctrl : Refresh token and account data
-deactivate Model
-  Ctrl -> Ctrl : Create a new access token
-  Ctrl --> Route : 200 OK { accessToken }
-deactivate Ctrl
-  Route --> Page : HTTP response
-deactivate Route
-  Page --> User : Retry the original request with the new access token
-deactivate Page
+  Page --> User : Hiển thị lỗi đăng nhập
 end
+deactivate Ctrl
+deactivate Route
+deactivate Page
 @enduml
 ```
 
@@ -183,7 +156,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -249,7 +222,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -302,7 +275,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -374,7 +347,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -429,7 +402,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -493,7 +466,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -579,7 +552,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -651,7 +624,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -706,7 +679,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -761,7 +734,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -815,7 +788,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -871,7 +844,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -927,7 +900,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1018,7 +991,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1109,7 +1082,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1199,7 +1172,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1253,7 +1226,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1319,7 +1292,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1381,7 +1354,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1454,7 +1427,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1511,7 +1484,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1569,7 +1542,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1624,7 +1597,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1724,7 +1697,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1820,7 +1793,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1873,7 +1846,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -1929,7 +1902,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2014,7 +1987,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2067,7 +2040,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2120,7 +2093,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2187,7 +2160,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2242,7 +2215,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2306,7 +2279,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2359,7 +2332,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2412,7 +2385,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2465,7 +2438,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2523,7 +2496,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2672,7 +2645,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2741,7 +2714,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2797,7 +2770,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2862,7 +2835,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2933,7 +2906,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -2986,7 +2959,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3044,7 +3017,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3099,7 +3072,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3163,7 +3136,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3216,7 +3189,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3269,7 +3242,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3327,7 +3300,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3408,7 +3381,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3472,7 +3445,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3525,7 +3498,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3579,7 +3552,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3633,7 +3606,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3686,7 +3659,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3744,7 +3717,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3809,7 +3782,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3889,7 +3862,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3942,7 +3915,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -3996,7 +3969,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4050,7 +4023,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4103,7 +4076,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4161,7 +4134,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4266,7 +4239,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4335,7 +4308,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4388,7 +4361,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4441,7 +4414,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4512,7 +4485,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4579,7 +4552,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4659,7 +4632,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
@@ -4749,7 +4722,7 @@ skinparam maxMessageSize 150
 autonumber
 skinparam sequence {
     LifeLineBorderColor #2C3E50
-    LifeLineBackgroundColor #E8F8F5
+    LifeLineBackgroundColor #FFE4B5
     ParticipantBorderColor #2C3E50
     ParticipantBackgroundColor #FFE4B5
     BoxBorderColor #2C3E50
