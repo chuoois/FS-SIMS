@@ -270,6 +270,7 @@ function toOrderManagementDTO(raw) {
     deliveredDate: order.delivered_date,
     assignedTo: order.assigned_to,
     leaderId: order.assigned_to,
+    hasProductionOrder: Boolean(order.hasProductionOrder),
     staffName: order.staff?.full_name || null,
     leaderName: order.staff?.full_name || null,
     inspectionImages,

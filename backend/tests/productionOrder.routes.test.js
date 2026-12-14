@@ -34,14 +34,11 @@ jest.mock('../src/middlewares/uploadMiddleware', () => ({
 jest.mock('../src/models/ProductionOrderModel', () => ({
   findProductionOrderById: jest.fn(),
   getAllProductionOrders: jest.fn(),
+  getWorkshopWorkers: jest.fn(),
   createProductionOrder: jest.fn(),
   updateProductionOrderStatus: jest.fn(),
   cancelProductionOrder: jest.fn(),
   getEligibleCustomerOrders: jest.fn(),
-}));
-
-jest.mock('../src/models/userAccount.model', () => ({
-  getStaffLeaders: jest.fn(),
 }));
 
 jest.mock('../src/models/CustomerOrderModel', () => ({
@@ -63,10 +60,10 @@ const productionOrderRoutes = require('../src/routes/productionOrderRoutes');
 
 const {
   findProductionOrderById,
+  getWorkshopWorkers,
   createProductionOrder,
   updateProductionOrderStatus,
 } = require('../src/models/ProductionOrderModel');
-const { getStaffLeaders } = require('../src/models/userAccount.model');
 
 function createTestApp() {
   const app = express();
@@ -134,25 +131,22 @@ function dispatchRoute(app, { method = 'POST', url, body = {}, headers = {} }) {
   });
 }
 
-describe('Production Order Routes (Single Workshop Worker & Status Updates)', () => {
+describe('Production Order Routes (Worker Assignment & Status Updates)', () => {
   const app = createTestApp();
 
   beforeEach(() => {
     jest.clearAllMocks();
     mockAuthUser = { sub: 1, email: 'owner@fssims.com', role: 1, roleCode: 'OWNER' };
-    getStaffLeaders.mockResolvedValue([
-      { user_account_id: 3, full_name: 'Lê Văn Hùng', phone_number: '0901000003' },
-    ]);
   });
 
-  test('POST /api/production-orders returns 201 and auto-assigns sole workshop worker', async () => {
+  test('POST /api/production-orders returns 201 and forwards the chosen worker', async () => {
     createProductionOrder.mockResolvedValue({ production_id: 501 });
     findProductionOrderById.mockResolvedValue({
       production_id: 501,
       production_code: 'PO-20261201-0001',
       production_type: 'CUSTOM',
       order_id: 77,
-      status: 'IN_PROGRESS',
+      status: 'ASSIGNED',
       assigned_to: 3,
       planned_start: '2026-12-01',
       planned_end: '2026-12-15',
@@ -161,7 +155,7 @@ describe('Production Order Routes (Single Workshop Worker & Status Updates)', ()
     const res = await dispatchRoute(app, {
       method: 'POST',
       url: '/api/production-orders',
-      body: { order_id: 77, planned_start: '2026-12-01', planned_end: '2026-12-15' },
+      body: { order_id: 77, planned_start: '2026-12-01', planned_end: '2026-12-15', assigned_to: 3 },
     });
 
     expect(res.status).toBe(201);
@@ -175,9 +169,23 @@ describe('Production Order Routes (Single Workshop Worker & Status Updates)', ()
       expect.objectContaining({
         production_id: 501,
         assigned_to: 3,
-        status: 'IN_PROGRESS',
+        status: 'ASSIGNED',
       })
     );
+  });
+
+  test('GET /api/production-orders/staff-leaders returns workers with workload in the standard format', async () => {
+    getWorkshopWorkers.mockResolvedValue([
+      { user_account_id: 3, full_name: 'Lê Văn Hùng', active_order_count: 0 },
+    ]);
+
+    const res = await dispatchRoute(app, { method: 'GET', url: '/api/production-orders/staff-leaders' });
+
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body)).toEqual(
+      expect.arrayContaining(['status', 'message', 'data', 'instance', 'traceId', 'timestamp'])
+    );
+    expect(res.body.data).toEqual([expect.objectContaining({ user_account_id: 3, active_order_count: 0 })]);
   });
 
   test('POST /api/production-orders returns 400 RFC7807 when required fields are missing', async () => {

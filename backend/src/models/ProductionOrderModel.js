@@ -5,6 +5,7 @@ const {
   normalizeProductionStatusFilter,
   resolveEffectiveProductionStatus,
   validatePlannedEndBeforeExpectedDate,
+  rankWorkersByWorkload,
 } = require('../utils/productionOrderValidator');
 
 // Lazy-load CustomerOrder để tránh circular dependency
@@ -568,28 +569,66 @@ async function generateNextProductionOrderCode() {
 }
 
 /**
- * Tìm ID của người thợ xưởng duy nhất (LEADERSTAFF) đang ACTIVE
+ * Lấy danh sách thợ xưởng (LEADERSTAFF) đang ACTIVE kèm khối lượng việc,
+ * người ít việc nhất đứng đầu (là người được gợi ý giao việc)
  */
-async function resolveSoleWorkshopWorkerId() {
+async function getWorkshopWorkers() {
   const { getStaffLeaders } = require('./userAccount.model');
-  if (typeof getStaffLeaders !== 'function') return null;
-  const leaders = await getStaffLeaders();
-  const soleWorker = Array.isArray(leaders) && leaders.length > 0 ? leaders[0] : null;
-  return soleWorker ? (soleWorker.user_account_id || soleWorker.userAccountId || null) : null;
+  const leaders = ((await getStaffLeaders()) || []).map((leader) =>
+    typeof leader.get === 'function' ? leader.get({ plain: true }) : leader
+  );
+  if (leaders.length === 0) return [];
+
+  const openOrders = await ProductionOrder.findAll({
+    attributes: ['assigned_to', 'status', 'order_id', 'planned_end'],
+    where: {
+      assigned_to: { [Op.in]: leaders.map((leader) => leader.user_account_id) },
+      status: { [Op.in]: ['ASSIGNED', 'IN_PROGRESS'] },
+    },
+    raw: true,
+  });
+
+  // Lấy thêm trạng thái đơn hàng để bỏ qua lệnh chưa kịp đồng bộ khi đơn đã xong
+  const orderIds = [...new Set(openOrders.map((po) => po.order_id).filter(Boolean))];
+  const linkedOrders = orderIds.length > 0
+    ? await getCustomerOrder().findAll({
+      attributes: ['order_id', 'status'],
+      where: { order_id: { [Op.in]: orderIds } },
+      raw: true,
+    })
+    : [];
+  const orderStatusById = new Map(linkedOrders.map((ord) => [String(ord.order_id), ord.status]));
+
+  return rankWorkersByWorkload(
+    leaders,
+    openOrders.map((po) => ({ ...po, order_status: orderStatusById.get(String(po.order_id)) || null }))
+  );
+}
+
+/**
+ * Xác định thợ nhận việc: dùng thợ được chọn nếu hợp lệ, không chọn thì lấy người ít việc nhất
+ */
+async function resolveAssignedWorkerId(requestedWorkerId = null) {
+  const workers = await getWorkshopWorkers();
+  if (workers.length === 0) {
+    throw new Error('Chưa có tài khoản thợ xưởng đang hoạt động để mặc định giao việc.');
+  }
+  if (!requestedWorkerId) return workers[0].user_account_id;
+
+  const selected = workers.find((w) => String(w.user_account_id) === String(requestedWorkerId));
+  if (!selected) {
+    throw new Error('Thợ được chọn không tồn tại hoặc đã ngừng hoạt động. Vui lòng chọn thợ khác.');
+  }
+  return selected.user_account_id;
 }
 
 /**
  * Tạo mới lệnh gia công từ đơn hàng khách hàng đã CONFIRMED/IN_PRODUCTION
- * Mặc định giao công việc cho người thợ duy nhất (LEADERSTAFF) đang hoạt động
+ * Không chọn thợ thì mặc định giao cho thợ (LEADERSTAFF) đang ít việc nhất.
+ * Đơn CONFIRMED: lệnh ở ASSIGNED, chờ thợ tiếp nhận rồi mới sang sản xuất.
  */
-async function createProductionOrder({ orderId, plannedStart, plannedEnd, assignedTo, assigned_to, createBy }) {
-  let targetAssignedTo = assignedTo || assigned_to || null;
-  if (!targetAssignedTo) {
-    targetAssignedTo = await resolveSoleWorkshopWorkerId();
-  }
-  if (!targetAssignedTo) {
-    throw new Error('Chưa có tài khoản thợ xưởng đang hoạt động để mặc định giao việc.');
-  }
+async function createProductionOrder({ orderId, plannedStart, plannedEnd, assignedTo, createBy }) {
+  const targetAssignedTo = await resolveAssignedWorkerId(assignedTo);
 
   return sequelize.transaction(async (t) => {
     const CustomerOrder = getCustomerOrder();
@@ -627,7 +666,8 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
         production_code: code,
         production_type: order.order_type || 'CUSTOM',
         order_id: orderId,
-        status: 'IN_PROGRESS',
+        // Đơn đã sang sản xuất thì không còn bước tiếp nhận, lệnh chạy luôn
+        status: order.status === 'IN_PRODUCTION' ? 'IN_PROGRESS' : 'ASSIGNED',
         planned_start: plannedStart || null,
         planned_end: plannedEnd || null,
         assigned_to: targetAssignedTo,
@@ -661,15 +701,11 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
       console.warn('Không thể sao chép item sang production_order_item:', errItem.message);
     }
 
-    // Cập nhật trạng thái đơn hàng sang IN_PRODUCTION và đồng bộ thợ phụ trách duy nhất
-    const orderUpdatePayload = {
-      modifieby: createBy || 'system',
-      assigned_to: targetAssignedTo,
-    };
-    if (order.status !== 'IN_PRODUCTION') {
-      orderUpdatePayload.status = 'IN_PRODUCTION';
-    }
-    await CustomerOrder.update(orderUpdatePayload, { where: { order_id: orderId }, transaction: t });
+    // Đồng bộ thợ phụ trách sang đơn hàng; trạng thái đơn giữ nguyên cho tới khi thợ tiếp nhận
+    await CustomerOrder.update(
+      { modifieby: createBy || 'system', assigned_to: targetAssignedTo },
+      { where: { order_id: orderId }, transaction: t }
+    );
 
     return po;
   });
@@ -702,7 +738,7 @@ async function updateProductionOrderStatus(productionId, nextStatus, modifieBy) 
       }
     }
 
-    const resolvedAssignedTo = po.assigned_to || (await resolveSoleWorkshopWorkerId());
+    const resolvedAssignedTo = po.assigned_to || (await resolveAssignedWorkerId());
     await po.update(
       {
         status: nextStatus,
@@ -753,6 +789,13 @@ async function cancelProductionOrder(productionId, modifieBy) {
         { status: 'CONFIRMED', modifieby: modifieBy || 'system' },
         { where: { order_id: po.order_id }, transaction: t }
       );
+      // Gỡ thợ của lệnh vừa hủy khỏi đơn để người đó không còn quyền thao tác
+      if (po.assigned_to) {
+        await CustomerOrder.update(
+          { assigned_to: null },
+          { where: { order_id: po.order_id, assigned_to: po.assigned_to }, transaction: t }
+        );
+      }
     }
 
     return po;
@@ -808,6 +851,7 @@ module.exports = {
   getProductionOrdersForExport,
   getAllProductionOrders,
   generateNextProductionOrderCode,
+  getWorkshopWorkers,
   createProductionOrder,
   updateProductionOrderStatus,
   cancelProductionOrder,

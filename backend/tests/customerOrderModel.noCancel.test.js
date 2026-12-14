@@ -32,8 +32,11 @@ jest.mock('../src/models/OrderRequestItemModel', () => ({ OrderRequestItem: {} }
 jest.mock('../src/models/OrderRequestImageModel', () => ({ OrderRequestImage: {} }));
 jest.mock('../src/models/CustomerOrderImageModel', () => ({ CustomerOrderImage: {} }));
 
+const { sequelize } = require('../src/config/sequelize');
+const { toOrderManagementDTO } = require('../src/utils/orderManagementValidator');
 const {
   getOrdersWithPagination,
+  verifyLeaderOrderPermission,
   cancelOrder,
   updateOrderStatus,
 } = require('../src/models/CustomerOrderModel');
@@ -68,6 +71,31 @@ describe('CustomerOrderModel - Disable order cancellation & exclude CANCELLED li
       itemsPerPage: 10,
     });
     expect(mockCustomerOrder.findAndCountAll).not.toHaveBeenCalled();
+  });
+
+  test('getOrdersWithPagination flags orders that already have an active production order', async () => {
+    const makeRow = (id) => {
+      const dataValues = { order_id: id, status: 'CONFIRMED', items: [] };
+      return {
+        order_id: id,
+        setDataValue: (key, value) => { dataValues[key] = value; },
+        toJSON: () => ({ ...dataValues }),
+      };
+    };
+    mockCustomerOrder.findAndCountAll.mockResolvedValue({ rows: [makeRow(1), makeRow(2)], count: 2 });
+    sequelize.query.mockResolvedValueOnce([[{ order_id: 2 }]]);
+
+    const { orders } = await getOrdersWithPagination();
+
+    expect(orders.map((o) => toOrderManagementDTO(o).hasProductionOrder)).toEqual([false, true]);
+    expect(sequelize.query.mock.calls[0][0]).toContain("status <> 'CANCELLED'");
+  });
+
+  test('verifyLeaderOrderPermission ignores cancelled production orders', async () => {
+    sequelize.query.mockResolvedValueOnce([[]]);
+
+    await expect(verifyLeaderOrderPermission({ order_id: 1, assigned_to: 4 }, 3)).resolves.toBe(false);
+    expect(sequelize.query.mock.calls[0][0]).toContain("status <> 'CANCELLED'");
   });
 
   test('cancelOrder throws because signed-contract orders cannot be cancelled', async () => {

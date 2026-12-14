@@ -319,6 +319,49 @@ describe('ManageProductionOrdersPage Component', () => {
     });
   });
 
+  it('preselects the least busy worker and lets the owner choose another when there are several', async () => {
+    const user = userEvent.setup();
+    productionOrderService.getStaffLeaders.mockResolvedValue({
+      data: [
+        { user_account_id: 12, full_name: 'Phạm Văn Bình', active_order_count: 0 },
+        { user_account_id: 10, full_name: 'Lê Văn Hùng', active_order_count: 2 },
+      ],
+    });
+    render(<ManageProductionOrdersPage />);
+
+    // Lệnh chưa có thợ không được gán nhầm tên người đầu danh sách
+    expect(await screen.findByText('Chưa giao thợ')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Tạo lệnh gia công/i }));
+    const workerSelect = await screen.findByLabelText(/Thợ thực hiện/i);
+    expect(workerSelect).toHaveValue('12');
+    expect(screen.getByRole('option', { name: 'Phạm Văn Bình (chưa có lệnh nào)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Lê Văn Hùng (đang có 2 lệnh)' })).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/Đơn hàng cần gia công/i), '105');
+    const submit = screen.getAllByRole('button', { name: /Tạo lệnh gia công/i }).at(-1);
+
+    // Server từ chối: hiện lỗi từ detail, form vẫn mở
+    productionOrderService.createProductionOrder.mockRejectedValueOnce({
+      response: { data: { detail: 'Thợ được chọn không tồn tại hoặc đã ngừng hoạt động.' } },
+    });
+    await user.click(submit);
+    await waitFor(() => {
+      expect(productionOrderService.createProductionOrder).toHaveBeenLastCalledWith(
+        expect.objectContaining({ assigned_to: 12 })
+      );
+      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Thợ được chọn'));
+    });
+
+    await user.selectOptions(workerSelect, '10');
+    await user.click(submit);
+    await waitFor(() => {
+      expect(productionOrderService.createProductionOrder).toHaveBeenLastCalledWith(
+        expect.objectContaining({ order_id: 105, assigned_to: 10 })
+      );
+    });
+  });
+
   it('validates planned_end must be at least 1 day earlier than committed expected_date', async () => {
     const user = userEvent.setup();
     render(<ManageProductionOrdersPage />);

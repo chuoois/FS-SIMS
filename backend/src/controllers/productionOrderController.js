@@ -9,13 +9,12 @@
 const {
   findProductionOrderById,
   getAllProductionOrders,
+  getWorkshopWorkers,
   createProductionOrder,
   updateProductionOrderStatus,
   cancelProductionOrder,
   getEligibleCustomerOrders,
 } = require('../models/ProductionOrderModel');
-
-const { getStaffLeaders } = require('../models/userAccount.model');
 
 const {
   validateCreateProductionOrderInput,
@@ -131,11 +130,12 @@ async function getEligibleOrders(req, res, next) {
 
 /**
  * GET /api/production-orders/staff-leaders
- * Lấy danh sách người dùng có role LEADERSTAFF (trưởng nhóm)
+ * Lấy danh sách thợ xưởng (LEADERSTAFF) đang hoạt động kèm active_order_count,
+ * xếp từ ít việc đến nhiều việc (phần tử đầu là thợ được gợi ý giao việc)
  */
 async function getStaffLeadersList(req, res, next) {
   try {
-    const leaders = await getStaffLeaders();
+    const leaders = await getWorkshopWorkers();
     return res.status(200).json(
       buildSuccessResponse({
         status: 200,
@@ -157,7 +157,7 @@ async function getStaffLeadersList(req, res, next) {
 /**
  * POST /api/production-orders
  * Tạo mới lệnh gia công từ đơn hàng khách hàng CONFIRMED/IN_PRODUCTION
- * Hệ thống mặc định giao công việc cho người thợ duy nhất tại xưởng
+ * Không gửi assigned_to thì hệ thống giao cho thợ đang ít việc nhất
  */
 async function createProductionOrderHandler(req, res, next) {
   try {
@@ -169,26 +169,11 @@ async function createProductionOrderHandler(req, res, next) {
     const { order_id, planned_start, planned_end, assigned_to } = validation.value;
     const userEmail = req.user ? req.user.email : 'system';
 
-    let targetAssignedTo = assigned_to || req.body.assigned_to || req.body.assignedTo || null;
-    if (!targetAssignedTo) {
-      const leaders = await getStaffLeaders();
-      const soleWorker = Array.isArray(leaders) && leaders.length > 0 ? leaders[0] : null;
-      targetAssignedTo = soleWorker ? (soleWorker.user_account_id || soleWorker.userAccountId || null) : null;
-    }
-
-    if (!targetAssignedTo) {
-      return sendError(
-        next,
-        res,
-        new ApiError(400, 'Chưa có tài khoản thợ xưởng đang hoạt động để mặc định giao việc.')
-      );
-    }
-
     const po = await createProductionOrder({
       orderId: order_id,
       plannedStart: planned_start,
       plannedEnd: planned_end,
-      assignedTo: targetAssignedTo,
+      assignedTo: assigned_to,
       createBy: userEmail,
     });
 
@@ -211,6 +196,7 @@ async function createProductionOrderHandler(req, res, next) {
       'Chỉ đơn hàng',
       'đã có lệnh gia công',
       'Chưa có tài khoản thợ xưởng',
+      'Thợ được chọn',
       'Ngày hoàn thành dự kiến',
       'đã cam kết',
     ];

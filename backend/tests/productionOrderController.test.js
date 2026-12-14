@@ -1,14 +1,11 @@
 jest.mock('../src/models/ProductionOrderModel', () => ({
   findProductionOrderById: jest.fn(),
   getAllProductionOrders: jest.fn(),
+  getWorkshopWorkers: jest.fn(),
   createProductionOrder: jest.fn(),
   updateProductionOrderStatus: jest.fn(),
   cancelProductionOrder: jest.fn(),
   getEligibleCustomerOrders: jest.fn(),
-}));
-
-jest.mock('../src/models/userAccount.model', () => ({
-  getStaffLeaders: jest.fn(),
 }));
 
 jest.mock('../src/models/CustomerOrderModel', () => ({
@@ -27,13 +24,13 @@ jest.mock('../src/models/CustomerOrderImageModel', () => ({
 const {
   findProductionOrderById,
   getAllProductionOrders,
+  getWorkshopWorkers,
   createProductionOrder,
   updateProductionOrderStatus,
   cancelProductionOrder,
   getEligibleCustomerOrders,
 } = require('../src/models/ProductionOrderModel');
 
-const { getStaffLeaders } = require('../src/models/userAccount.model');
 const { findOrderById, ownerInspectOrder } = require('../src/models/CustomerOrderModel');
 const { CustomerOrderImage } = require('../src/models/CustomerOrderImageModel');
 
@@ -55,6 +52,7 @@ const {
   resolveEffectiveProductionStatus,
   validateCreateProductionOrderInput,
   validatePlannedEndBeforeExpectedDate,
+  rankWorkersByWorkload,
 } = require('../src/utils/productionOrderValidator');
 const { toOrderManagementDTO } = require('../src/utils/orderManagementValidator');
 const { stripInspectionImageTagsFromNote } = require('../src/utils/saleOrderValidator');
@@ -87,7 +85,6 @@ describe('productionOrderController Unit Tests', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     next = jest.fn();
-    getStaffLeaders.mockResolvedValue([{ user_account_id: 3, full_name: 'Lê Văn Hùng' }]);
   });
 
   describe('getProductionOrders', () => {
@@ -236,6 +233,39 @@ describe('productionOrderController Unit Tests', () => {
     });
   });
 
+  describe('rankWorkersByWorkload', () => {
+    const workers = [{ user_account_id: 1 }, { user_account_id: 2 }, { user_account_id: 3 }];
+    const ids = (list) => list.map((w) => w.user_account_id);
+    const po = (assigned_to, planned_end, status = 'IN_PROGRESS', order_status = null) => ({
+      assigned_to, planned_end, status, order_status,
+    });
+
+    it('puts the worker with the fewest active orders first', () => {
+      const ranked = rankWorkersByWorkload(workers, [
+        po(1, '2026-12-10'), po(1, '2026-12-11'), po('2', '2026-12-20', 'ASSIGNED'),
+      ]);
+      expect(ids(ranked)).toEqual([3, 2, 1]);
+      expect(ranked.map((w) => w.active_order_count)).toEqual([0, 1, 2]);
+    });
+
+    it('breaks ties by earliest finish date, then by id', () => {
+      expect(ids(rankWorkersByWorkload(workers, [
+        po(1, '2026-12-20'), po(2, '2026-12-10'), po(3, null),
+      ]))).toEqual([2, 1, 3]);
+      expect(ids(rankWorkersByWorkload([...workers].reverse(), []))).toEqual([1, 2, 3]);
+    });
+
+    it('does not count submitted, finished or cancelled orders', () => {
+      const ranked = rankWorkersByWorkload([{ user_account_id: 1 }], [
+        po(1, '2026-12-10', 'SUBMITTED'),
+        po(1, '2026-12-10', 'COMPLETED'),
+        po(1, '2026-12-10', 'CANCELLED'),
+        po(1, '2026-12-10', 'IN_PROGRESS', 'UNDER_INSPECTION'),
+      ]);
+      expect(ranked[0].active_order_count).toBe(0);
+    });
+  });
+
   describe('getEligibleOrders', () => {
     it('returns eligible orders in standardized format', async () => {
       getEligibleCustomerOrders.mockResolvedValue([
@@ -274,8 +304,8 @@ describe('productionOrderController Unit Tests', () => {
 
   describe('getStaffLeadersList', () => {
     it('returns staff leaders in standardized format', async () => {
-      getStaffLeaders.mockResolvedValue([
-        { user_account_id: 10, full_name: 'Trần Văn Hưng' },
+      getWorkshopWorkers.mockResolvedValue([
+        { user_account_id: 10, full_name: 'Trần Văn Hưng', active_order_count: 1 },
       ]);
 
       const req = createRequest();
@@ -289,14 +319,14 @@ describe('productionOrderController Unit Tests', () => {
           status: 200,
           message: 'Lấy danh sách trưởng nhóm thành công',
           data: expect.arrayContaining([
-            expect.objectContaining({ user_account_id: 10 }),
+            expect.objectContaining({ user_account_id: 10, active_order_count: 1 }),
           ]),
         })
       );
     });
 
     it('calls next with ApiError 500 on model error', async () => {
-      getStaffLeaders.mockRejectedValue(new Error('DB Error'));
+      getWorkshopWorkers.mockRejectedValue(new Error('DB Error'));
 
       const req = createRequest();
       const res = createResponse();
@@ -378,17 +408,14 @@ describe('productionOrderController Unit Tests', () => {
       );
     });
 
-    it('auto-assigns the sole active workshop worker when assigned_to is omitted', async () => {
-      getStaffLeaders.mockResolvedValue([
-        { user_account_id: 3, full_name: 'Lê Văn Hùng' },
-      ]);
+    it('leaves worker selection to the model when assigned_to is omitted', async () => {
       createProductionOrder.mockResolvedValue({ production_id: 102 });
       findProductionOrderById.mockResolvedValue({
         production_id: 102,
         production_code: 'LGC-202611-0002',
         production_type: 'CUSTOM',
         order_id: 2,
-        status: 'IN_PROGRESS',
+        status: 'ASSIGNED',
         assigned_to: 3,
         planned_start: '2026-11-25',
         planned_end: '2026-12-05',
@@ -405,13 +432,12 @@ describe('productionOrderController Unit Tests', () => {
 
       await createProductionOrderHandler(req, res, next);
 
-      expect(getStaffLeaders).toHaveBeenCalledTimes(1);
       expect(createProductionOrder).toHaveBeenCalledWith(
         expect.objectContaining({
           orderId: 2,
           plannedStart: '2026-11-25',
           plannedEnd: '2026-12-05',
-          assignedTo: 3,
+          assignedTo: null,
         })
       );
       expect(res.status).toHaveBeenCalledWith(201);
@@ -425,7 +451,9 @@ describe('productionOrderController Unit Tests', () => {
     });
 
     it('calls next with ApiError 400 when no active workshop worker exists', async () => {
-      getStaffLeaders.mockResolvedValue([]);
+      createProductionOrder.mockRejectedValue(
+        new Error('Chưa có tài khoản thợ xưởng đang hoạt động để mặc định giao việc.')
+      );
 
       const req = createRequest({
         body: {
@@ -441,7 +469,29 @@ describe('productionOrderController Unit Tests', () => {
       expect(next).toHaveBeenCalledWith(expect.any(ApiError));
       expect(next.mock.calls[0][0].statusCode).toBe(400);
       expect(next.mock.calls[0][0].detail).toContain('Chưa có tài khoản thợ xưởng');
+    });
+
+    it('calls next with ApiError 400 when the chosen worker is invalid or inactive', async () => {
+      const body = { order_id: 2, planned_start: '2026-11-25', planned_end: '2026-12-05' };
+
+      await createProductionOrderHandler(
+        createRequest({ body: { ...body, assigned_to: 'abc' } }),
+        createResponse(),
+        next
+      );
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
       expect(createProductionOrder).not.toHaveBeenCalled();
+
+      createProductionOrder.mockRejectedValue(
+        new Error('Thợ được chọn không tồn tại hoặc đã ngừng hoạt động. Vui lòng chọn thợ khác.')
+      );
+      await createProductionOrderHandler(
+        createRequest({ body: { ...body, assigned_to: 99 } }),
+        createResponse(),
+        next
+      );
+      expect(next.mock.calls[1][0].statusCode).toBe(400);
+      expect(next.mock.calls[1][0].detail).toContain('Thợ được chọn');
     });
 
     it('calls next with ApiError 400 when order already has production order', async () => {

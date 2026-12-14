@@ -91,8 +91,12 @@ function validateCreateProductionOrderInput(data = {}) {
   const rawAssigned = assigned_to !== undefined && assigned_to !== null && String(assigned_to).trim() !== ''
     ? assigned_to
     : assignedTo;
-  const parsedAssigned = rawAssigned ? Number(rawAssigned) : null;
-  const finalAssignedTo = parsedAssigned && !isNaN(parsedAssigned) && parsedAssigned > 0 ? parsedAssigned : null;
+  // Không chọn thợ -> null (hệ thống tự chọn); có chọn thì phải là ID hợp lệ
+  const hasAssigned = rawAssigned !== undefined && rawAssigned !== null && String(rawAssigned).trim() !== '';
+  const finalAssignedTo = hasAssigned ? Number(rawAssigned) : null;
+  if (hasAssigned && (!Number.isInteger(finalAssignedTo) || finalAssignedTo <= 0)) {
+    return { isValid: false, error: 'ID thợ được chọn không hợp lệ.' };
+  }
 
   return {
     isValid: true,
@@ -222,6 +226,52 @@ function resolveEffectiveProductionStatus(rawStatus, orderStatus = null, assigne
   return poStatus || 'ASSIGNED';
 }
 
+/**
+ * Xếp hạng thợ theo khối lượng việc, người phù hợp nhất để giao việc đứng đầu:
+ * 1. Ít lệnh đang chờ làm / đang làm nhất (lệnh chờ nghiệm thu không tính)
+ * 2. Bằng nhau thì ưu tiên người xong việc sớm hơn (planned_end muộn nhất nhỏ hơn)
+ * 3. Vẫn bằng nhau thì lấy ID nhỏ hơn để kết quả ổn định
+ * @param {Array<object>} workers - { user_account_id, ... }
+ * @param {Array<object>} productionOrders - { assigned_to, status, order_status, planned_end }
+ * @returns {Array<object>} thợ kèm active_order_count và latest_planned_end
+ */
+function rankWorkersByWorkload(workers = [], productionOrders = []) {
+  const workloads = new Map();
+  productionOrders.forEach((po) => {
+    const status = resolveEffectiveProductionStatus(po.status, po.order_status, po.assigned_to);
+    if (!['DRAFT', 'ASSIGNED', 'IN_PROGRESS'].includes(status)) return;
+
+    const key = String(po.assigned_to);
+    const current = workloads.get(key) || { count: 0, latestEnd: null };
+    const plannedEnd = normalizeDateOnly(po.planned_end);
+    current.count += 1;
+    if (plannedEnd && (!current.latestEnd || plannedEnd > current.latestEnd)) {
+      current.latestEnd = plannedEnd;
+    }
+    workloads.set(key, current);
+  });
+
+  return workers
+    .map((worker) => {
+      const workload = workloads.get(String(worker.user_account_id));
+      return {
+        ...worker,
+        active_order_count: workload?.count || 0,
+        latest_planned_end: workload?.latestEnd || null,
+      };
+    })
+    .sort((a, b) => {
+      if (a.active_order_count !== b.active_order_count) {
+        return a.active_order_count - b.active_order_count;
+      }
+      // Có việc nhưng không rõ ngày xong thì xếp sau
+      const endA = a.latest_planned_end || '9999-12-31';
+      const endB = b.latest_planned_end || '9999-12-31';
+      if (endA !== endB) return endA < endB ? -1 : 1;
+      return Number(a.user_account_id) - Number(b.user_account_id);
+    });
+}
+
 function toProductionOrderDTO(raw) {
   if (!raw) return null;
 
@@ -329,5 +379,6 @@ module.exports = {
   formatDimensions,
   normalizeProductionStatusFilter,
   resolveEffectiveProductionStatus,
+  rankWorkersByWorkload,
 };
 

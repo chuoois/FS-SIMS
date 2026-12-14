@@ -361,4 +361,19 @@ describe('ManageOrdersPage Component', () => {
       expect(screen.queryByText(/Nghiệm thu KHÔNG ĐẠT/i)).not.toBeInTheDocument();
     });
   });
+
+  it('shows "Lệnh gia công" instead of "Giao việc cho thợ" once a confirmed order has a production order', async () => {
+    const user = userEvent.setup();
+    orderManagementService.getOrders.mockResolvedValue({
+      orders: [{ ...mockOrders[0], hasProductionOrder: true }],
+      pagination: { totalItems: 1, totalPages: 1, currentPage: 1, itemsPerPage: 10 },
+    });
+    render(<ManageOrdersPage />);
+
+    const button = await screen.findByRole('button', { name: 'Lệnh gia công' });
+    expect(screen.queryByRole('button', { name: 'Giao việc cho thợ' })).not.toBeInTheDocument();
+
+    await user.click(button);
+    expect(mockNavigate).toHaveBeenCalledWith('/owner/production-orders');
+  });
 });

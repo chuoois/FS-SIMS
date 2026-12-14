@@ -75,6 +75,11 @@ const ORDER_TYPE_LABELS = {
   CUSTOM: 'Đặt làm theo mẫu',
 };
 
+// Đơn đang sản xuất, hoặc đã giao việc và chờ thợ tiếp nhận
+const hasRunningProductionOrder = (order) =>
+  order.status === 'IN_PRODUCTION' ||
+  (order.status === 'CONFIRMED' && Boolean(order.hasProductionOrder));
+
 // Cấu hình trạng thái kế tiếp trong quy trình tại xưởng (không chuyển sang COMPLETED tại trang này)
 const NEXT_STATUS_CONFIG = {
   NEW: {
@@ -182,7 +187,7 @@ function OrderDetailModal({
                   <span>{nextConfig.actionLabel}</span>
                 </button>
               )}
-              {order.status === 'CONFIRMED' && onGoToProductionOrders && (
+              {order.status === 'CONFIRMED' && !order.hasProductionOrder && onGoToProductionOrders && (
                 <button
                   type="button"
                   onClick={() => {
@@ -196,7 +201,7 @@ function OrderDetailModal({
                   <span>Giao việc cho thợ</span>
                 </button>
               )}
-              {order.status === 'IN_PRODUCTION' && onGoToProductionOrders && (
+              {hasRunningProductionOrder(order) && onGoToProductionOrders && (
                 <button
                   type="button"
                   onClick={() => {
@@ -537,7 +542,7 @@ function OrderDetailModal({
                 <span>{nextConfig.actionLabel}</span>
               </button>
             )}
-            {order.status === 'CONFIRMED' && onGoToProductionOrders && (
+            {order.status === 'CONFIRMED' && !order.hasProductionOrder && onGoToProductionOrders && (
               <button
                 type="button"
                 onClick={() => {
@@ -551,7 +556,7 @@ function OrderDetailModal({
                 <span>Giao việc cho thợ</span>
               </button>
             )}
-            {order.status === 'IN_PRODUCTION' && onGoToProductionOrders && (
+            {hasRunningProductionOrder(order) && onGoToProductionOrders && (
               <button
                 type="button"
                 onClick={() => {
@@ -651,6 +656,11 @@ export function ManageOrdersPage() {
   }
 
   const handleGoToProductionOrders = (order) => {
+    // Đơn đã có lệnh thì chỉ mở danh sách, không mở lại form tạo lệnh
+    if (order.hasProductionOrder && navigate) {
+      navigate('/owner/production-orders');
+      return;
+    }
     const targetUrl = `/owner/production-orders?orderId=${order.orderId}&orderCode=${encodeURIComponent(order.orderCode || '')}`;
     if (navigate) {
       navigate(targetUrl, {
@@ -1107,8 +1117,8 @@ export function ManageOrdersPage() {
                             </button>
                           )}
 
-                          {/* 2. Nếu đơn đã tiếp nhận CONFIRMED: Giao việc cho thợ */}
-                          {order.status === 'CONFIRMED' && (
+                          {/* 2. Nếu đơn CONFIRMED chưa có lệnh gia công: Giao việc cho thợ */}
+                          {order.status === 'CONFIRMED' && !order.hasProductionOrder && (
                             <button
                               type="button"
                               onClick={() => handleGoToProductionOrders(order)}
@@ -1120,8 +1130,8 @@ export function ManageOrdersPage() {
                             </button>
                           )}
 
-                          {/* 3. Nếu đơn Đang sản xuất IN_PRODUCTION: Lệnh gia công */}
-                          {order.status === 'IN_PRODUCTION' && (
+                          {/* 3. Nếu đơn đã giao (chờ thợ nhận) hoặc đang sản xuất: Lệnh gia công */}
+                          {hasRunningProductionOrder(order) && (
                             <button
                               type="button"
                               onClick={() => handleGoToProductionOrders(order)}

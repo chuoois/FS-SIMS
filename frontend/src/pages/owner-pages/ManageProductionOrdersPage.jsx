@@ -3,7 +3,7 @@
 // Quản lý Lệnh Gia Công (Manage Production Orders) dành cho Chủ xưởng (Owner)
 // Chức năng:
 // 1. Xem danh sách lệnh gia công (mã, loại, đơn hàng liên kết, thợ phụ trách, ngày dự kiến, trạng thái)
-// 2. Tạo lệnh gia công cho đơn hàng CONFIRMED/IN_PRODUCTION (mặc định giao thợ duy nhất)
+// 2. Tạo lệnh gia công cho đơn hàng CONFIRMED/IN_PRODUCTION (mặc định giao thợ ít việc nhất, có thể đổi)
 // 3. Cập nhật trạng thái thực hiện (Đang gia công / Chờ nghiệm thu)
 // 4. Hủy lệnh gia công (đơn hàng liên kết trở về trạng thái CONFIRMED)
 // 5. Upload ảnh thiết kế / bản vẽ mẫu gửi thợ tham khảo
@@ -237,14 +237,14 @@ export const ManageProductionOrdersPage = () => {
   const [eligibleOrders, setEligibleOrders] = useState([]);
   const [staffLeaders, setStaffLeaders] = useState([]);
 
-  const soleWorker = useMemo(
-    () => (Array.isArray(staffLeaders) && staffLeaders.length > 0 ? staffLeaders[0] : null),
-    [staffLeaders]
-  );
+  // Xưởng chỉ có một thợ thì hiện sẵn người đó; từ hai thợ trở lên thì cho chọn
+  const hasMultipleWorkers = staffLeaders.length > 1;
+  const soleWorker = staffLeaders.length === 1 ? staffLeaders[0] : null;
   const soleWorkerName = soleWorker ? (soleWorker.full_name || soleWorker.fullName || '') : '';
   const soleWorkerContact = soleWorker
     ? (soleWorker.phone_number || soleWorker.phoneNumber || soleWorker.email || '')
     : '';
+  const unassignedWorkerLabel = soleWorkerName || 'Chưa giao thợ';
 
   // Bộ lọc & Phân trang
   const [searchTerm, setSearchTerm] = useState('');
@@ -294,7 +294,12 @@ export const ManageProductionOrdersPage = () => {
     order_id: '',
     planned_start: '',
     planned_end: '',
+    assigned_to: '',
   });
+  // API xếp thợ ít việc nhất lên đầu, nên đó là lựa chọn mặc định
+  const selectedWorkerId = (
+    staffLeaders.find((w) => String(w.user_account_id) === createForm.assigned_to) || staffLeaders[0]
+  )?.user_account_id;
 
   const [isPlannedEndManual, setIsPlannedEndManual] = useState(false);
 
@@ -360,6 +365,7 @@ export const ManageProductionOrdersPage = () => {
         order_id: String(oId),
         planned_start: prev.planned_start || today,
         planned_end: prev.planned_end || nextTwoWeeks,
+        assigned_to: '',
       }));
       setIsCreateOpen(true);
     }
@@ -501,11 +507,12 @@ export const ManageProductionOrdersPage = () => {
       order_id: '',
       planned_start: today,
       planned_end: nextTwoWeeks,
+      assigned_to: '',
     });
     setIsCreateOpen(true);
   };
 
-  // ── Submit Tạo lệnh gia công (tự động giao thợ duy nhất) ───
+  // ── Submit Tạo lệnh gia công ───
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (!createForm.order_id) {
@@ -535,6 +542,7 @@ export const ManageProductionOrdersPage = () => {
         order_id: Number(createForm.order_id),
         planned_start: createForm.planned_start,
         planned_end: createForm.planned_end,
+        ...(hasMultipleWorkers ? { assigned_to: Number(selectedWorkerId) } : {}),
       });
 
       toast.success(res?.message || 'Tạo lệnh gia công và giao việc cho thợ thành công');
@@ -1106,7 +1114,7 @@ export const ManageProductionOrdersPage = () => {
                         <div className="space-y-0.5">
                           <div className="font-medium text-stone-800 flex items-center gap-1.5">
                             <Hammer className="h-3 w-3 text-amber-900" />
-                            <span>{order.leader_name || soleWorkerName || 'Thợ xưởng (mặc định)'}</span>
+                            <span>{order.leader_name || unassignedWorkerLabel}</span>
                           </div>
                           {(order.leader_phone || (!order.leader_name && soleWorkerContact)) && (
                             <div className="text-[11px] font-mono text-stone-400 flex items-center gap-1">
@@ -1291,27 +1299,58 @@ export const ManageProductionOrdersPage = () => {
                 )}
               </div>
 
-              {/* Thông tin thợ thực hiện mặc định (xưởng chỉ có một thợ) */}
-              <div className="rounded-lg border border-stone-200 bg-stone-50 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-stone-700">Thợ thực hiện mặc định</span>
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                    Tự động giao việc
-                  </span>
+              {/* Thợ thực hiện: nhiều thợ thì chọn, một thợ thì giao mặc định */}
+              {hasMultipleWorkers ? (
+                <div>
+                  <label htmlFor="create-worker-select" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Thợ thực hiện <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    id="create-worker-select"
+                    value={String(selectedWorkerId)}
+                    onChange={(e) =>
+                      setCreateForm((prev) => ({ ...prev, assigned_to: e.target.value }))
+                    }
+                    aria-describedby="create-worker-hint"
+                    className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+                    required
+                  >
+                    {staffLeaders.map((worker) => (
+                      <option key={worker.user_account_id} value={worker.user_account_id}>
+                        {worker.full_name} (
+                        {worker.active_order_count > 0
+                          ? `đang có ${worker.active_order_count} lệnh`
+                          : 'chưa có lệnh nào'}
+                        )
+                      </option>
+                    ))}
+                  </select>
+                  <p id="create-worker-hint" className="mt-1.5 text-[11px] text-stone-500">
+                    Đã chọn sẵn thợ đang ít việc nhất, bạn có thể đổi sang thợ khác.
+                  </p>
                 </div>
-                {soleWorker ? (
-                  <p className="mt-1.5 text-xs font-medium text-stone-900">
-                    {soleWorkerName}
-                    {soleWorkerContact ? (
-                      <span className="ml-1.5 font-mono text-stone-500">({soleWorkerContact})</span>
-                    ) : null}
-                  </p>
-                ) : (
-                  <p className="mt-1.5 text-xs text-stone-500">
-                    Hệ thống sẽ tự động giao công việc cho người thợ duy nhất đang hoạt động tại xưởng.
-                  </p>
-                )}
-              </div>
+              ) : (
+                <div className="rounded-lg border border-stone-200 bg-stone-50 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-stone-700">Thợ thực hiện mặc định</span>
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                      Tự động giao việc
+                    </span>
+                  </div>
+                  {soleWorker ? (
+                    <p className="mt-1.5 text-xs font-medium text-stone-900">
+                      {soleWorkerName}
+                      {soleWorkerContact ? (
+                        <span className="ml-1.5 font-mono text-stone-500">({soleWorkerContact})</span>
+                      ) : null}
+                    </p>
+                  ) : (
+                    <p className="mt-1.5 text-xs text-stone-500">
+                      Chưa có thông tin thợ đang hoạt động. Kiểm tra tài khoản thợ trước khi tạo lệnh.
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* Ngày bắt đầu & kết thúc */}
               <div className="space-y-2">
@@ -1436,7 +1475,7 @@ export const ManageProductionOrdersPage = () => {
                 <div>
                   <span className="font-semibold text-stone-600">Thợ phụ trách:</span>{' '}
                   <span className="font-medium text-stone-800">
-                    {selectedOrder.leader_name || soleWorkerName || 'Thợ xưởng (mặc định)'}
+                    {selectedOrder.leader_name || unassignedWorkerLabel}
                   </span>
                 </div>
               </div>
@@ -1604,7 +1643,7 @@ export const ManageProductionOrdersPage = () => {
                   </span>
                   <div className="flex items-center gap-1.5 text-stone-800 text-sm font-semibold">
                     <UserCheck className="h-4 w-4 text-emerald-700" />
-                    <span>{detailOrder.leader_name || soleWorkerName || 'Thợ xưởng (mặc định)'}</span>
+                    <span>{detailOrder.leader_name || unassignedWorkerLabel}</span>
                   </div>
                   <div className="text-stone-500 flex items-center gap-1 font-mono text-[11px]">
                     <Calendar className="h-3 w-3 text-stone-400" />

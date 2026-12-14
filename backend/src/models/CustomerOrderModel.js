@@ -645,7 +645,32 @@ async function findOrderById(orderId) {
     }
   }
 
+  if (order) await markOrdersWithProductionOrder([order]);
   return order;
+}
+
+/**
+ * Đánh dấu đơn đã có lệnh gia công chưa hủy (đơn CONFIRMED đang chờ thợ tiếp nhận)
+ */
+async function markOrdersWithProductionOrder(orders = []) {
+  if (orders.length === 0 || typeof sequelize?.query !== 'function') return;
+  try {
+    const [rows] = await sequelize.query(
+      "SELECT DISTINCT order_id FROM production_order WHERE order_id IN (:orderIds) AND status <> 'CANCELLED'",
+      { replacements: { orderIds: orders.map((o) => o.order_id) } }
+    );
+    const orderIds = new Set(rows.map((r) => String(r.order_id)));
+    orders.forEach((order) => {
+      const hasProductionOrder = orderIds.has(String(order.order_id));
+      if (typeof order.setDataValue === 'function') {
+        order.setDataValue('hasProductionOrder', hasProductionOrder);
+      } else {
+        order.hasProductionOrder = hasProductionOrder;
+      }
+    });
+  } catch (err) {
+    console.warn('[markOrdersWithProductionOrder] Không thể truy vấn production_order:', err.message);
+  }
 }
 
 /**
@@ -796,6 +821,8 @@ async function getOrdersWithPagination({
     offset,
     distinct: true,
   });
+
+  await markOrdersWithProductionOrder(rows);
 
   return {
     orders: rows,
@@ -1128,7 +1155,7 @@ async function syncProductionOrderStatusByOrderId(
 
 /**
  * Helper kiểm tra quyền của Tổ trưởng đối với đơn hàng:
- * Hợp lệ nếu order.assigned_to === leaderId HOẶC order đó có lệnh gia công phân công cho leaderId
+ * Hợp lệ nếu order.assigned_to === leaderId HOẶC order đó có lệnh gia công chưa hủy phân công cho leaderId
  */
 async function verifyLeaderOrderPermission(order, leaderId) {
   if (!order) return false;
@@ -1137,7 +1164,7 @@ async function verifyLeaderOrderPermission(order, leaderId) {
   }
   try {
     const [poRows] = await sequelize.query(
-      'SELECT production_id FROM production_order WHERE order_id = :orderId AND assigned_to = :leaderId LIMIT 1',
+      "SELECT production_id FROM production_order WHERE order_id = :orderId AND assigned_to = :leaderId AND status <> 'CANCELLED' LIMIT 1",
       { replacements: { orderId: order.order_id, leaderId } }
     );
     if (Array.isArray(poRows) && poRows.length > 0) {
@@ -1473,7 +1500,7 @@ async function getOrdersForLeader(leaderId, { search, search_by, order_code, cus
   let leaderOrderIds = [];
   try {
     const [poRows] = await sequelize.query(
-      'SELECT DISTINCT order_id FROM production_order WHERE assigned_to = :leaderId AND order_id IS NOT NULL',
+      "SELECT DISTINCT order_id FROM production_order WHERE assigned_to = :leaderId AND order_id IS NOT NULL AND status <> 'CANCELLED'",
       { replacements: { leaderId } }
     );
     leaderOrderIds = (poRows || []).map((r) => r.order_id).filter(Boolean);
