@@ -146,7 +146,7 @@ describe('Production Order Routes (Worker Assignment & Status Updates)', () => {
       production_code: 'PO-20261201-0001',
       production_type: 'CUSTOM',
       order_id: 77,
-      status: 'ASSIGNED',
+      status: 'IN_PROGRESS',
       assigned_to: 3,
       planned_start: '2026-12-01',
       planned_end: '2026-12-15',
@@ -169,7 +169,7 @@ describe('Production Order Routes (Worker Assignment & Status Updates)', () => {
       expect.objectContaining({
         production_id: 501,
         assigned_to: 3,
-        status: 'ASSIGNED',
+        status: 'IN_PROGRESS',
       })
     );
   });

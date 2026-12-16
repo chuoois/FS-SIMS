@@ -5,9 +5,8 @@
 // 1. Xem danh sách lệnh gia công (mã, loại, đơn hàng liên kết, thợ phụ trách, ngày dự kiến, trạng thái)
 // 2. Tạo lệnh gia công cho đơn hàng CONFIRMED/IN_PRODUCTION (mặc định giao thợ ít việc nhất, có thể đổi)
 // 3. Cập nhật trạng thái thực hiện (Đang gia công / Chờ nghiệm thu)
-// 4. Hủy lệnh gia công (đơn hàng liên kết trở về trạng thái CONFIRMED)
-// 5. Upload ảnh thiết kế / bản vẽ mẫu gửi thợ tham khảo
-// 6. Xem ảnh nghiệm thu từ thợ gửi lên + Duyệt / Từ chối chất lượng thành phẩm Góc Nhà
+// 4. Upload ảnh thiết kế / bản vẽ mẫu gửi thợ tham khảo
+// 5. Xem ảnh nghiệm thu từ thợ gửi lên + Duyệt / Từ chối chất lượng thành phẩm Góc Nhà
 // Chuẩn hóa 100% theo FSSIMS Design System (Xưởng sản xuất đồ gỗ nội thất Góc Nhà)
 // =========================================================
 
@@ -19,12 +18,10 @@ import {
   Search,
   RotateCw,
   UserCheck,
-  Ban,
   Clock,
   CheckCircle2,
   XCircle,
   X,
-  AlertTriangle,
   AlertCircle,
   Calendar,
   Layers,
@@ -52,7 +49,6 @@ import {
   getStaffLeaders,
   createProductionOrder,
   updateProductionOrderStatus,
-  cancelProductionOrder,
   uploadProductionDesignImages,
   inspectProductionOrder,
 } from '../../services/productionOrderService';
@@ -263,7 +259,6 @@ export const ManageProductionOrdersPage = () => {
   // Modals
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
-  const [isCancelOpen, setIsCancelOpen] = useState(false);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [detailOrder, setDetailOrder] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -431,7 +426,7 @@ export const ManageProductionOrdersPage = () => {
   }, [fetchProductionOrders]);
 
   useEffect(() => {
-    if (!lightboxSrc && !isStatusModalOpen && !isCreateOpen && !isCancelOpen && !isDetailOpen && !isImageModalOpen && !isInspectOpen) {
+    if (!lightboxSrc && !isStatusModalOpen && !isCreateOpen && !isDetailOpen && !isImageModalOpen && !isInspectOpen) {
       return undefined;
     }
     const handleKeyDown = (e) => {
@@ -442,8 +437,6 @@ export const ManageProductionOrdersPage = () => {
         setIsInspectOpen(false);
       } else if (isStatusModalOpen) {
         setIsStatusModalOpen(false);
-      } else if (isCancelOpen) {
-        setIsCancelOpen(false);
       } else if (isCreateOpen) {
         setIsCreateOpen(false);
       } else if (isImageModalOpen) {
@@ -454,7 +447,7 @@ export const ManageProductionOrdersPage = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxSrc, isStatusModalOpen, isCreateOpen, isCancelOpen, isDetailOpen, isImageModalOpen, isInspectOpen]);
+  }, [lightboxSrc, isStatusModalOpen, isCreateOpen, isDetailOpen, isImageModalOpen, isInspectOpen]);
 
   // Thống kê nhanh đồng bộ theo trạng thái hiệu lực / meta.counts
   const stats = useMemo(() => {
@@ -617,36 +610,6 @@ export const ManageProductionOrdersPage = () => {
         err?.response?.data?.message ||
         err?.message ||
         'Không thể cập nhật trạng thái lệnh gia công';
-      toast.error(errorMsg);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // ── Mở Modal Xác nhận Hủy lệnh ────────────────────────────
-  const handleOpenCancelModal = (order) => {
-    setSelectedOrder(order);
-    setIsCancelOpen(true);
-  };
-
-  // ── Xác nhận Hủy lệnh ─────────────────────────────────────
-  const handleCancelConfirm = async () => {
-    if (!selectedOrder) return;
-
-    setSubmitting(true);
-    try {
-      const res = await cancelProductionOrder(selectedOrder.production_id);
-      toast.success(res?.message || 'Hủy lệnh gia công thành công');
-      setIsCancelOpen(false);
-      fetchProductionOrders();
-      loadMetadata();
-    } catch (err) {
-      console.error('Lỗi khi hủy lệnh gia công:', err);
-      const errorMsg =
-        err?.response?.data?.detail ||
-        err?.response?.data?.message ||
-        err?.message ||
-        'Không thể hủy lệnh gia công';
       toast.error(errorMsg);
     } finally {
       setSubmitting(false);
@@ -1172,32 +1135,17 @@ export const ManageProductionOrdersPage = () => {
                             )}
                           </button>
 
-                          {canAct && (
-                            <>
-                              {/* Nút Cập nhật trạng thái thực hiện */}
-                              {!isUnderInspection && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenStatusModal(order)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900 shadow-xs transition hover:bg-amber-100 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
-                                  title="Cập nhật trạng thái thực hiện lệnh gia công"
-                                >
-                                  <Clock className="h-3 w-3 text-amber-800" />
-                                  <span>Cập nhật trạng thái</span>
-                                </button>
-                              )}
-
-                              {/* Nút Hủy lệnh */}
-                              <button
-                                type="button"
-                                onClick={() => handleOpenCancelModal(order)}
-                                className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700 shadow-xs transition hover:bg-rose-100 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
-                                title="Hủy lệnh gia công này"
-                              >
-                                <Ban className="h-3 w-3" />
-                                <span>Hủy</span>
-                              </button>
-                            </>
+                          {/* Nút Cập nhật trạng thái thực hiện */}
+                          {canAct && !isUnderInspection && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenStatusModal(order)}
+                              className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900 shadow-xs transition hover:bg-amber-100 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
+                              title="Cập nhật trạng thái thực hiện lệnh gia công"
+                            >
+                              <Clock className="h-3 w-3 text-amber-800" />
+                              <span>Cập nhật trạng thái</span>
+                            </button>
                           )}
                         </div>
                       </td>
@@ -1521,54 +1469,7 @@ export const ManageProductionOrdersPage = () => {
         </div>
       )}
 
-      {/* ── MODAL 3: XÁC NHẬN HỦY LỆNH GIA CÔNG ───────────── */}
-      {isCancelOpen && selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-stone-200">
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-rose-100 p-2 text-rose-700">
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-stone-900">Xác nhận hủy lệnh gia công</h2>
-                <p className="text-xs text-stone-500">Mã lệnh: <span className="font-mono text-amber-900">{selectedOrder.production_code}</span></p>
-              </div>
-            </div>
-
-            <div className="mt-4 rounded-xl bg-rose-50/50 p-3.5 border border-rose-200 text-xs space-y-1.5">
-              <p className="text-stone-700">
-                Bạn có chắc chắn muốn hủy lệnh gia công <strong className="font-mono text-rose-900">{selectedOrder.production_code}</strong>?
-              </p>
-              {selectedOrder.order_code && (
-                <p className="text-stone-600">
-                  ⚠️ Đơn hàng liên kết <strong className="font-mono text-stone-800">{selectedOrder.order_code}</strong> sẽ được tự động chuyển về trạng thái <strong>CONFIRMED (Đã xác nhận)</strong>.
-                </p>
-              )}
-            </div>
-
-            <div className="mt-6 flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setIsCancelOpen(false)}
-                className="rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 shadow-xs hover:bg-stone-50 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
-              >
-                Giữ lại
-              </button>
-              <button
-                type="button"
-                onClick={handleCancelConfirm}
-                disabled={submitting}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-rose-700 transition active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
-              >
-                {submitting && <RotateCw className="h-3.5 w-3.5 animate-spin" />}
-                <span>Xác nhận hủy lệnh</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL 4: CHI TIẾT LỆNH GIA CÔNG & SẢN PHẨM ────── */}
+      {/* ── MODAL 3: CHI TIẾT LỆNH GIA CÔNG & SẢN PHẨM ────── */}
       {isDetailOpen && detailOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-xs overflow-y-auto">
           <div className="relative w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-stone-200 my-8 overflow-hidden">

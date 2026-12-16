@@ -824,8 +824,18 @@ async function getOrdersWithPagination({
 
   await markOrdersWithProductionOrder(rows);
 
+  const normalizedRows = (rows || []).map((row) => {
+    if (row && ['CONFIRMED', 'ASSIGNED'].includes(row.status)) {
+      if (typeof row.setDataValue === 'function') {
+        row.setDataValue('status', 'IN_PRODUCTION');
+      }
+      row.status = 'IN_PRODUCTION';
+    }
+    return row;
+  });
+
   return {
-    orders: rows,
+    orders: normalizedRows,
     totalItems: count,
     totalPages: Math.ceil(count / limitNum) || 1,
     currentPage: pageNum,
@@ -1261,7 +1271,7 @@ async function leaderSubmitInspection(orderId, leaderId, { note, images } = {}) 
   if (!isAllowed) {
     throw new Error('Bạn không có quyền gửi nghiệm thu đơn hàng này.');
   }
-  if (order.status !== 'IN_PRODUCTION') {
+  if (!['IN_PRODUCTION', 'IN_PROGRESS', 'CONFIRMED', 'ASSIGNED'].includes(order.status)) {
     throw new Error('Chỉ có thể gửi nghiệm thu khi đơn hàng đang trong tiến trình sản xuất (IN_PRODUCTION).');
   }
 
@@ -1504,6 +1514,23 @@ async function getOrdersForLeader(leaderId, { search, search_by, order_code, cus
       { replacements: { leaderId } }
     );
     leaderOrderIds = (poRows || []).map((r) => r.order_id).filter(Boolean);
+
+    // Tự động chuyển các đơn đã giao gia công từ trạng thái chờ tiếp nhận (CONFIRMED/ASSIGNED) sang IN_PRODUCTION
+    if (leaderOrderIds.length > 0 && typeof CustomerOrder.update === 'function') {
+      await CustomerOrder.update(
+        { status: 'IN_PRODUCTION' },
+        {
+          where: {
+            order_id: { [Op.in]: leaderOrderIds },
+            status: { [Op.in]: ['CONFIRMED', 'ASSIGNED'] },
+          },
+        }
+      );
+      await sequelize.query(
+        "UPDATE production_order SET status = 'IN_PROGRESS', modifiedate = NOW() WHERE order_id IN (:orderIds) AND status IN ('DRAFT', 'ASSIGNED')",
+        { replacements: { orderIds: leaderOrderIds } }
+      );
+    }
   } catch (poErr) {
     console.warn('[getOrdersForLeader] Không thể truy vấn production_order:', poErr.message);
   }
@@ -1522,8 +1549,13 @@ async function getOrdersForLeader(leaderId, { search, search_by, order_code, cus
     ...assignedCondition,
   };
 
-  if (status && status !== 'ALL') {
-    whereClause.status = status;
+  const normalizedStatus = typeof status === 'string' ? status.trim().toUpperCase() : '';
+  if (normalizedStatus && normalizedStatus !== 'ALL') {
+    if (['IN_PRODUCTION', 'IN_PROGRESS', 'CONFIRMED', 'ASSIGNED'].includes(normalizedStatus)) {
+      whereClause.status = { [Op.in]: ['IN_PRODUCTION', 'IN_PROGRESS', 'CONFIRMED', 'ASSIGNED'] };
+    } else {
+      whereClause.status = normalizedStatus;
+    }
   }
 
   const andConditions = [];
@@ -1582,8 +1614,18 @@ async function getOrdersForLeader(leaderId, { search, search_by, order_code, cus
     distinct: true,
   });
 
+  const normalizedRows = (rows || []).map((row) => {
+    if (row && ['CONFIRMED', 'ASSIGNED'].includes(row.status)) {
+      if (typeof row.setDataValue === 'function') {
+        row.setDataValue('status', 'IN_PRODUCTION');
+      }
+      row.status = 'IN_PRODUCTION';
+    }
+    return row;
+  });
+
   return {
-    orders: rows,
+    orders: normalizedRows,
     totalItems: count,
     totalPages: Math.ceil(count / limitNum) || 1,
     currentPage: pageNum,

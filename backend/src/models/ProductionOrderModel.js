@@ -666,8 +666,8 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
         production_code: code,
         production_type: order.order_type || 'CUSTOM',
         order_id: orderId,
-        // Đơn đã sang sản xuất thì không còn bước tiếp nhận, lệnh chạy luôn
-        status: order.status === 'IN_PRODUCTION' ? 'IN_PROGRESS' : 'ASSIGNED',
+        // Không còn bước chờ tiếp nhận: tạo lệnh gia công là bắt đầu sản xuất ngay
+        status: 'IN_PROGRESS',
         planned_start: plannedStart || null,
         planned_end: plannedEnd || null,
         assigned_to: targetAssignedTo,
@@ -701,9 +701,9 @@ async function createProductionOrder({ orderId, plannedStart, plannedEnd, assign
       console.warn('Không thể sao chép item sang production_order_item:', errItem.message);
     }
 
-    // Đồng bộ thợ phụ trách sang đơn hàng; trạng thái đơn giữ nguyên cho tới khi thợ tiếp nhận
+    // Đồng bộ thợ phụ trách và chuyển đơn hàng sang Đang sản xuất (không chờ tiếp nhận)
     await CustomerOrder.update(
-      { modifieby: createBy || 'system', assigned_to: targetAssignedTo },
+      { status: 'IN_PRODUCTION', modifieby: createBy || 'system', assigned_to: targetAssignedTo },
       { where: { order_id: orderId }, transaction: t }
     );
 

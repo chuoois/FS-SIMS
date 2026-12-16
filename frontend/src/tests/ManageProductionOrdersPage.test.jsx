@@ -149,9 +149,6 @@ describe('ManageProductionOrdersPage Component', () => {
         order_status: 'UNDER_INSPECTION',
       },
     });
-    productionOrderService.cancelProductionOrder.mockResolvedValue({
-      message: 'Hủy lệnh gia công thành công',
-    });
     productionOrderService.inspectProductionOrder.mockResolvedValue({
       message: 'Đã duyệt nghiệm thu đạt chuẩn',
     });
@@ -503,27 +500,17 @@ describe('ManageProductionOrdersPage Component', () => {
     });
   });
 
-  it('opens cancel modal and cancels order successfully', async () => {
-    const user = userEvent.setup();
+  it('does not render cancel button or cancel confirmation modal for production orders', async () => {
     render(<ManageProductionOrdersPage />);
 
     await waitFor(() => {
       expect(screen.getByText('PO-20261124-0001')).toBeInTheDocument();
+      expect(screen.getByText('PO-20261124-0002')).toBeInTheDocument();
     });
 
-    const cancelButtons = screen.getAllByRole('button', { name: 'Hủy' });
-    await user.click(cancelButtons[0]);
-
-    await waitFor(() => {
-      expect(screen.getByText('Xác nhận hủy lệnh gia công')).toBeInTheDocument();
-    });
-
-    const confirmCancelBtn = screen.getByRole('button', { name: /Xác nhận hủy lệnh/i });
-    await user.click(confirmCancelBtn);
-
-    await waitFor(() => {
-      expect(productionOrderService.cancelProductionOrder).toHaveBeenCalledWith(201);
-    });
+    expect(screen.queryByRole('button', { name: /^Hủy$/i })).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Hủy lệnh gia công này')).not.toBeInTheDocument();
+    expect(screen.queryByText('Xác nhận hủy lệnh gia công')).not.toBeInTheDocument();
   });
 
   it('opens image inspection modal when clicking "Ảnh" button', async () => {

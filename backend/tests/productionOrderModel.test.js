@@ -68,7 +68,7 @@ describe('ProductionOrderModel - worker assignment & execution status', () => {
     mockCustomerOrder.findAll.mockResolvedValue([]);
   });
 
-  test('createProductionOrder defaults to the sole active worker and waits for acceptance (ASSIGNED)', async () => {
+  test('createProductionOrder defaults to the sole active worker and starts IN_PROGRESS / IN_PRODUCTION without waiting for acceptance', async () => {
     mockCustomerOrder.findByPk.mockResolvedValue({
       order_id: 50,
       order_type: 'CUSTOM',
@@ -80,7 +80,7 @@ describe('ProductionOrderModel - worker assignment & execution status', () => {
     mockProductionOrder.create.mockResolvedValue({
       production_id: 901,
       production_code: 'PO-20261201-0001',
-      status: 'ASSIGNED',
+      status: 'IN_PROGRESS',
       assigned_to: 3,
     });
     mockCustomerOrderItem.findAll.mockResolvedValue([]);
@@ -97,14 +97,13 @@ describe('ProductionOrderModel - worker assignment & execution status', () => {
     expect(mockProductionOrder.create).toHaveBeenCalledWith(
       expect.objectContaining({
         order_id: 50,
-        status: 'ASSIGNED',
+        status: 'IN_PROGRESS',
         assigned_to: 3,
       }),
       expect.objectContaining({ transaction: expect.any(Object) })
     );
-    // Đơn phải giữ CONFIRMED để thợ còn bấm tiếp nhận được
     expect(mockCustomerOrder.update).toHaveBeenCalledWith(
-      { assigned_to: 3, modifieby: 'owner@fssims.com' },
+      { status: 'IN_PRODUCTION', assigned_to: 3, modifieby: 'owner@fssims.com' },
       expect.objectContaining({ where: { order_id: 50 }, transaction: expect.any(Object) })
     );
     expect(po.assigned_to).toBe(3);

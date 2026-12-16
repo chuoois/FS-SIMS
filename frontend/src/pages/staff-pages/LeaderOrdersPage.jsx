@@ -1,13 +1,12 @@
 // =========================================================
 // LeaderOrdersPage.jsx
-// Màn hình Quản lý Sản xuất & Tiếp nhận đơn hàng dành cho Tổ trưởng xưởng (LEADERSTAFF)
+// Màn hình Quản lý Sản xuất đơn hàng dành cho Tổ trưởng xưởng (LEADERSTAFF)
 //
 // Chức năng:
-// 1. Xem danh sách các đơn hàng được Owner phân công cho Tổ trưởng
-// 2. Tiếp nhận đơn hàng sản xuất (chuyển sang IN_PRODUCTION)
-// 3. Xem bản vẽ khóa, thông số kỹ thuật (Dài x Rộng x Cao cm), chất liệu, màu sắc
-// 4. Gửi yêu cầu nghiệm thu lên Chủ xưởng (chuyển sang UNDER_INSPECTION)
-// 5. Nhận lại đơn nếu Chủ xưởng nghiệm thu chưa đạt (khắc phục và nộp lại)
+// 1. Xem danh sách các đơn hàng được Owner giao sản xuất (tự động vào trạng thái Đang gia công)
+// 2. Xem bản vẽ khóa, thông số kỹ thuật (Dài x Rộng x Cao cm), chất liệu, màu sắc
+// 3. Gửi yêu cầu nghiệm thu lên Chủ xưởng (chuyển sang UNDER_INSPECTION)
+// 4. Nhận lại đơn nếu Chủ xưởng nghiệm thu chưa đạt (khắc phục và nộp lại)
 // =========================================================
 
 import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
@@ -36,7 +35,6 @@ import {
 import toast from 'react-hot-toast';
 import {
   getLeaderOrders,
-  leaderAcceptOrder,
   leaderSubmitInspection,
   uploadInspectionImages,
   getLeaderOrderDetail,
@@ -49,16 +47,18 @@ const focusRing =
 
 const STATUS_TABS = [
   { key: 'ALL', label: 'Tất cả đơn' },
-  { key: 'CONFIRMED', label: 'Chờ tiếp nhận' },
   { key: 'IN_PRODUCTION', label: 'Đang gia công' },
   { key: 'UNDER_INSPECTION', label: 'Chờ nghiệm thu' },
   { key: 'READY_TO_DELIVER', label: 'Nghiệm thu đạt' },
   { key: 'COMPLETED', label: 'Hoàn tất' },
 ];
 
+const isLeaderInProduction = (status) =>
+  ['IN_PRODUCTION', 'IN_PROGRESS', 'CONFIRMED', 'ASSIGNED'].includes(status);
+
 const getStatusBadge = (status, rejectReason) => {
-  // Nếu IN_PRODUCTION có rejectReason => hiển thị đặc biệt
-  if (status === 'IN_PRODUCTION' && rejectReason) {
+  // Nếu đang gia công có rejectReason => hiển thị đặc biệt
+  if (isLeaderInProduction(status) && rejectReason) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-800">
         <AlertCircle className="h-3 w-3 shrink-0" />
@@ -68,12 +68,8 @@ const getStatusBadge = (status, rejectReason) => {
   }
   switch (status) {
     case 'CONFIRMED':
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-          <Clock className="h-3 w-3 shrink-0" />
-          Chờ tiếp nhận
-        </span>
-      );
+    case 'ASSIGNED':
+    case 'IN_PROGRESS':
     case 'IN_PRODUCTION':
       return (
         <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
@@ -595,14 +591,12 @@ export const LeaderOrdersPage = () => {
   // Thống kê nhanh 4 chỉ số KPI tổng quan
   const stats = useMemo(() => {
     const total = pagination.totalItems || orders.length;
-    const confirmed = orders.filter((o) => o.status === 'CONFIRMED').length;
-    const inProduction = orders.filter((o) => o.status === 'IN_PRODUCTION').length;
+    const inProduction = orders.filter((o) => isLeaderInProduction(o.status)).length;
     const underInspection = orders.filter((o) => o.status === 'UNDER_INSPECTION').length;
     const readyToDeliver = orders.filter((o) => o.status === 'READY_TO_DELIVER').length;
     const completed = orders.filter((o) => o.status === 'COMPLETED').length;
     return {
       total,
-      confirmed,
       inProduction,
       underInspection,
       readyToDeliver,
@@ -623,26 +617,6 @@ export const LeaderOrdersPage = () => {
       toast.error(err.response?.data?.detail || err.response?.data?.message || 'Không thể tải chi tiết đơn hàng.');
     } finally {
       setLoadingDetail(false);
-    }
-  };
-
-  // 1. Tiếp nhận sản xuất
-  const handleAcceptOrder = async (orderId) => {
-    if (!window.confirm('Xác nhận tiếp nhận đơn hàng này vào dây chuyền sản xuất của xưởng?')) return;
-    try {
-      setActionLoading(true);
-      const res = await leaderAcceptOrder(orderId);
-      toast.success(res?.message || 'Đã tiếp nhận sản xuất! Đơn chuyển sang trạng thái Đang gia công.');
-      fetchOrders();
-      if (selectedOrder && selectedOrder.orderId === orderId) {
-        const updatedOrder = res?.data ?? res?.order;
-        setSelectedOrder((prev) => updatedOrder || { ...prev, status: 'IN_PRODUCTION' });
-      }
-    } catch (err) {
-      console.error('Lỗi khi tiếp nhận đơn:', err);
-      toast.error(err.response?.data?.detail || err.response?.data?.message || 'Không thể tiếp nhận đơn hàng.');
-    } finally {
-      setActionLoading(false);
     }
   };
 
@@ -772,7 +746,7 @@ export const LeaderOrdersPage = () => {
   };
 
   // Đếm đơn bị reject cần xử lý
-  const rejectedCount = orders.filter((o) => o.status === 'IN_PRODUCTION' && o.rejectReason).length;
+  const rejectedCount = orders.filter((o) => isLeaderInProduction(o.status) && o.rejectReason).length;
 
   return (
     <div className="space-y-6">
@@ -789,7 +763,7 @@ export const LeaderOrdersPage = () => {
             </span>
           </div>
           <p className="mt-1 text-xs text-stone-500 sm:text-sm">
-            Tiếp nhận đơn hàng được Chủ xưởng giao, bám sát bản vẽ kỹ thuật đã chốt, gia công và gửi nghiệm thu.
+            Theo dõi đơn hàng được Chủ xưởng giao, bám sát bản vẽ kỹ thuật đã chốt, gia công và gửi nghiệm thu.
           </p>
         </div>
 
@@ -826,23 +800,6 @@ export const LeaderOrdersPage = () => {
           </div>
         </div>
 
-        {/* Chờ tiếp nhận */}
-        <div className="rounded-xl border border-amber-200 bg-amber-50/30 p-4 shadow-xs transition hover:border-amber-300">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-amber-800">Chờ tiếp nhận</span>
-            <div className="rounded-lg bg-amber-100 p-1.5 text-amber-800">
-              <Clock className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-lg font-bold font-mono text-amber-900 sm:text-2xl">
-            {stats.confirmed}
-            <span className="ml-1.5 text-xs font-sans font-normal text-amber-700/70">đơn</span>
-          </div>
-          <div className="mt-1 text-[11px] text-amber-700/80">
-            Chờ đưa vào dây chuyền sản xuất
-          </div>
-        </div>
-
         {/* Đang gia công */}
         <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-4 shadow-xs transition hover:border-amber-400">
           <div className="flex items-center justify-between">
@@ -857,6 +814,23 @@ export const LeaderOrdersPage = () => {
           </div>
           <div className="mt-1 text-[11px] text-amber-800">
             {rejectedCount > 0 ? `${rejectedCount} đơn cần khắc phục làm lại` : 'Đang chế tác tại xưởng mộc'}
+          </div>
+        </div>
+
+        {/* Chờ nghiệm thu */}
+        <div className="rounded-xl border border-orange-200 bg-orange-50/30 p-4 shadow-xs transition hover:border-orange-300">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-orange-800">Chờ nghiệm thu</span>
+            <div className="rounded-lg bg-orange-100 p-1.5 text-orange-800">
+              <Clock className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="mt-2 text-lg font-bold font-mono text-orange-900 sm:text-2xl">
+            {stats.underInspection}
+            <span className="ml-1.5 text-xs font-sans font-normal text-orange-700/70">đơn</span>
+          </div>
+          <div className="mt-1 text-[11px] text-orange-700/80">
+            Đã nộp thành phẩm, chờ Chủ xưởng duyệt
           </div>
         </div>
 
@@ -898,7 +872,6 @@ export const LeaderOrdersPage = () => {
         {STATUS_TABS.map((tab) => {
           const isActive = statusFilter === tab.key;
           let count = stats.total;
-          if (tab.key === 'CONFIRMED') count = stats.confirmed;
           if (tab.key === 'IN_PRODUCTION') count = stats.inProduction;
           if (tab.key === 'UNDER_INSPECTION') count = stats.underInspection;
           if (tab.key === 'READY_TO_DELIVER') count = stats.readyToDeliver;
@@ -1055,20 +1028,8 @@ export const LeaderOrdersPage = () => {
                           Xem chi tiết
                         </button>
 
-                        {/* Tiếp nhận */}
-                        {o.status === 'CONFIRMED' && (
-                          <button
-                            onClick={() => handleAcceptOrder(o.orderId)}
-                            disabled={actionLoading}
-                            className={`inline-flex items-center gap-1 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-amber-950 active:bg-amber-950 disabled:opacity-50 ${focusRing}`}
-                          >
-                            <Hammer className="h-3 w-3" />
-                            Tiếp nhận
-                          </button>
-                        )}
-
-                        {/* Gửi nghiệm thu khi IN_PRODUCTION */}
-                        {o.status === 'IN_PRODUCTION' && (
+                        {/* Gửi nghiệm thu khi đang trong quy trình gia công */}
+                        {isLeaderInProduction(o.status) && (
                           <button
                             onClick={() => handleOpenInspectionModal(o)}
                             className={`inline-flex items-center gap-1 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-amber-950 active:bg-amber-950 ${focusRing}`}
@@ -1137,7 +1098,7 @@ export const LeaderOrdersPage = () => {
             ) : (
               <div className="overflow-y-auto p-6 text-xs text-stone-800 space-y-4">
                 {/* Banner cảnh báo nghiệm thu thất bại */}
-                {selectedOrder.rejectReason && selectedOrder.status === 'IN_PRODUCTION' && (
+                {selectedOrder.rejectReason && isLeaderInProduction(selectedOrder.status) && (
                   <div className="rounded-xl border border-rose-200 bg-rose-50/90 p-3.5 flex items-start gap-2.5 shadow-2xs">
                     <AlertCircle className="h-5 w-5 shrink-0 text-rose-700 mt-0.5" />
                     <div>
@@ -1381,19 +1342,7 @@ export const LeaderOrdersPage = () => {
               </button>
 
               <div className="flex items-center gap-2">
-                {selectedOrder.status === 'CONFIRMED' && (
-                  <button
-                    type="button"
-                    onClick={() => handleAcceptOrder(selectedOrder.orderId)}
-                    disabled={actionLoading}
-                    className={`inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-5 py-2 font-bold text-white shadow-2xs transition hover:bg-amber-950 active:bg-amber-950 disabled:opacity-50 ${focusRing}`}
-                  >
-                    <Hammer className="h-4 w-4" />
-                    Tiếp nhận sản xuất
-                  </button>
-                )}
-
-                {selectedOrder.status === 'IN_PRODUCTION' && (
+                {isLeaderInProduction(selectedOrder.status) && (
                   <button
                     type="button"
                     onClick={() => { setDetailModalOpen(false); handleOpenInspectionModal(selectedOrder); }}

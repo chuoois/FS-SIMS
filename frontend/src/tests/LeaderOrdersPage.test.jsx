@@ -25,7 +25,7 @@ describe('LeaderOrdersPage Component', () => {
       deliveryAddress: '123 Đường Xưởng Mộc',
       contractCode: 'CON-20261114-0001',
       status: 'CONFIRMED',
-      statusLabel: 'Chờ tiếp nhận',
+      statusLabel: 'Đã xác nhận',
       expectedDate: '2026-12-01',
       rejectReason: null,
       items: [
@@ -108,12 +108,16 @@ describe('LeaderOrdersPage Component', () => {
   });
 
   // ─── 1. Render cơ bản & tiêu đề ──────────────────────────────────
-  it('hiển thị tiêu đề trang và badge Tổ Trưởng Xưởng', async () => {
+  it('hiển thị tiêu đề trang, badge Tổ Trưởng Xưởng và bỏ hoàn toàn bước Chờ tiếp nhận', async () => {
     render(<LeaderOrdersPage />);
     await waitFor(() => {
       expect(screen.getByText(/quản lý sản xuất đơn hàng/i)).toBeInTheDocument();
       expect(screen.getByText('Tổ Trưởng Xưởng')).toBeInTheDocument();
     });
+
+    expect(screen.queryByText('Chờ tiếp nhận')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Tiếp nhận/i })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Chờ nghiệm thu').length).toBeGreaterThanOrEqual(2);
   });
 
   // ─── 2. Danh sách đơn hàng & Cảnh báo nghiệm thu thất bại ─────────
@@ -137,23 +141,17 @@ describe('LeaderOrdersPage Component', () => {
     expect(screen.queryByRole('button', { name: /tiến độ/i })).not.toBeInTheDocument();
   });
 
-  // ─── 3. Tiếp nhận sản xuất ───────────────────────────────────────
-  it('cho phép Tổ trưởng bấm tiếp nhận đơn hàng đang ở trạng thái CONFIRMED', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const user = userEvent.setup();
-
+  // ─── 3. Không cần tiếp nhận — đơn hiển thị Đang gia công & sẵn sàng Nghiệm thu ngay ─
+  it('hiển thị trực tiếp trạng thái Đang gia công và nút Nghiệm thu kể cả với đơn CONFIRMED cũ', async () => {
     render(<LeaderOrdersPage />);
     await waitFor(() => {
-      expect(screen.getByText('Tiếp nhận')).toBeInTheDocument();
+      expect(screen.getByText('ORD-20261114-0001')).toBeInTheDocument();
     });
 
-    const acceptBtn = screen.getByText('Tiếp nhận');
-    await user.click(acceptBtn);
-
-    expect(leaderStaffService.leaderAcceptOrder).toHaveBeenCalledWith(1);
-    await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/tiếp nhận/i));
-    });
+    expect(screen.queryByText('Tiếp nhận')).not.toBeInTheDocument();
+    expect(leaderStaffService.leaderAcceptOrder).not.toHaveBeenCalled();
+    // 2 đơn IN_PRODUCTION + CONFIRMED cũ (mockOrders[0], mockOrders[1]) đều có nút Nghiệm thu ngay
+    expect(screen.getAllByRole('button', { name: 'Nghiệm thu' })).toHaveLength(2);
   });
 
   // ─── 4. Xem chi tiết bản vẽ & thông số kỹ thuật ──────────────────
@@ -184,10 +182,10 @@ describe('LeaderOrdersPage Component', () => {
     render(<LeaderOrdersPage />);
 
     await waitFor(() => {
-      expect(screen.getByText('Nghiệm thu')).toBeInTheDocument();
+      expect(screen.getAllByText('Nghiệm thu').length).toBeGreaterThanOrEqual(2);
     });
 
-    const inspectBtn = screen.getByText('Nghiệm thu');
+    const inspectBtn = screen.getAllByText('Nghiệm thu')[1];
     await user.click(inspectBtn);
 
     await waitFor(() => {
@@ -213,10 +211,10 @@ describe('LeaderOrdersPage Component', () => {
 
     render(<LeaderOrdersPage />);
     await waitFor(() => {
-      expect(screen.getByText('Nghiệm thu')).toBeInTheDocument();
+      expect(screen.getAllByText('Nghiệm thu').length).toBeGreaterThanOrEqual(2);
     });
 
-    await user.click(screen.getByText('Nghiệm thu'));
+    await user.click(screen.getAllByText('Nghiệm thu')[1]);
 
     const fileInput = document.querySelector('input[type="file"]');
     const badFile = new File(['bad'], 'test.heic', { type: 'image/heic' });
