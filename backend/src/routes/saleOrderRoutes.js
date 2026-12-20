@@ -26,6 +26,7 @@ const {
   convertRequestToOrder,
   createSalesRequest,
   updateSalesRequest,
+  ownerUpdateRequest,
   updateDesignFile,
   deleteDesignImage,
   finalizeRequestQuote,
@@ -159,6 +160,11 @@ router.patch(
     });
   },
   submitDesignAndQuote
+);
+router.put(
+  '/requests/:id/owner-update',
+  requireRole('OWNER'),
+  ownerUpdateRequest
 );
 router.post(
   '/requests/:id/cancel',

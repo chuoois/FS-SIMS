@@ -313,6 +313,17 @@ export async function submitRequestDesignAndQuote(requestId, formData) {
 }
 
 /**
+ * 20e. Chủ xưởng chỉnh sửa toàn bộ thông tin chi tiết của yêu cầu trước khi gửi lại cho Sales
+ */
+export async function updateRequestByOwner(requestId, payload) {
+  const response = await api.put(
+    `/sale-orders/requests/${requestId}/owner-update`,
+    payload
+  );
+  return response.data;
+}
+
+/**
  * 20d. Chủ xưởng hủy yêu cầu khách hàng (chuyển sang CANCELLED)
  */
 export async function cancelRequest(requestId, payload = {}) {

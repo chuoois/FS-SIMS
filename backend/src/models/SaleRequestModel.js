@@ -1234,6 +1234,7 @@ module.exports = {
   deleteDesignImage,
   finalizeOrderRequestQuote,
   submitOrderRequestDesignAndQuote,
+  updateOrderRequestByOwner,
 };
 
 /**
@@ -1615,6 +1616,160 @@ async function submitOrderRequestDesignAndQuote(
     }
     if (note !== undefined) {
       requestUpdate.staff_note = note;
+    }
+
+    if (typeof request.update === 'function') {
+      await request.update(requestUpdate, { transaction });
+    } else {
+      Object.assign(request, requestUpdate);
+      await request.save({ transaction });
+    }
+
+    await transaction.commit();
+    return findRequestById(requestId);
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+/**
+ * Chủ xưởng (Owner) chỉnh sửa toàn bộ thông tin chi tiết yêu cầu CUSTOM trước khi gửi lại cho Sales
+ * - Cập nhật in-place các sản phẩm cũ để bảo toàn ảnh bản vẽ thiết kế (OWNER_DESIGN) và ảnh mẫu (CUSTOMER_REF)
+ * - Cho phép thêm sản phẩm mới hoặc xóa sản phẩm không còn cần thiết
+ * - Tự động tính lại quoted_price nếu yêu cầu đã từng chốt giá hoặc đang ở trạng thái CONFIRMED
+ */
+async function updateOrderRequestByOwner(
+  requestId,
+  {
+    contactName,
+    contactPhone,
+    contactEmail,
+    deliveryAddress,
+    title,
+    description,
+    staffNote,
+    budgetMin,
+    budgetMax,
+    expectedDate,
+    items = [],
+    updatedBy,
+  } = {}
+) {
+  const { calculateQuotedPrice } = require('../utils/saleOrderValidator');
+  const transaction = await sequelize.transaction();
+  try {
+    const { request, requestItems } = await loadEditableCustomRequestForQuote(requestId, transaction);
+
+    const existingById = new Map(
+      requestItems.map((ri) => [Number(ri.request_item_id), ri])
+    );
+
+    const keptIds = new Set();
+    const resultingItems = [];
+
+    for (const it of items || []) {
+      const targetId = it.requestItemId ? Number(it.requestItemId) : null;
+      const itemData = {
+        item_name: it.itemName,
+        category_id: it.categoryId ?? null,
+        room_id: it.roomId ?? null,
+        material_id: it.materialId ?? null,
+        color_id: it.colorId ?? null,
+        length_cm: it.lengthCm ?? null,
+        width_cm: it.widthCm ?? null,
+        height_cm: it.heightCm ?? null,
+        quantity: Number(it.quantity) || 1,
+        unit_price: it.unitPrice ?? null,
+        description: it.description ?? null,
+        modifieby: updatedBy || null,
+      };
+
+      if (targetId) {
+        const existingItem = existingById.get(targetId);
+        if (!existingItem) {
+          const err = new Error(`Không tìm thấy sản phẩm #${targetId} trong yêu cầu này.`);
+          err.statusCode = 400;
+          throw err;
+        }
+        keptIds.add(targetId);
+        if (typeof existingItem.update === 'function') {
+          await existingItem.update(itemData, { transaction });
+        } else {
+          await OrderRequestItem.update(itemData, {
+            where: { request_item_id: targetId, request_id: requestId },
+            transaction,
+          });
+        }
+        resultingItems.push({
+          quantity: itemData.quantity,
+          unitPrice: itemData.unit_price,
+        });
+      } else {
+        await OrderRequestItem.create(
+          {
+            request_id: requestId,
+            product_id: null,
+            ...itemData,
+            createby: updatedBy || 'OWNER',
+          },
+          { transaction }
+        );
+        resultingItems.push({
+          quantity: itemData.quantity,
+          unitPrice: itemData.unit_price,
+        });
+      }
+    }
+
+    // Xóa các sản phẩm đã bị Owner gỡ bỏ (kèm ảnh gắn với sản phẩm đó)
+    const removedIds = requestItems
+      .map((ri) => Number(ri.request_item_id))
+      .filter((id) => !keptIds.has(id));
+
+    if (removedIds.length > 0) {
+      await OrderRequestImage.destroy({
+        where: {
+          request_id: requestId,
+          request_item_id: removedIds,
+        },
+        transaction,
+      });
+      await OrderRequestItem.destroy({
+        where: {
+          request_id: requestId,
+          request_item_id: removedIds,
+        },
+        transaction,
+      });
+    }
+
+    const requestUpdate = {
+      contact_name: contactName,
+      contact_phone: contactPhone,
+      contact_email: contactEmail ?? null,
+      delivery_address: deliveryAddress ?? null,
+      title,
+      description: description ?? null,
+      budget_min: budgetMin ?? null,
+      budget_max: budgetMax ?? null,
+      expected_date: expectedDate ?? null,
+      modifieby: updatedBy || null,
+    };
+
+    if (staffNote !== undefined) {
+      requestUpdate.staff_note = staffNote;
+    }
+
+    // Tự động tính lại tổng giá chốt nếu yêu cầu đã từng chốt giá hoặc đang ở CONFIRMED
+    if (request.quoted_at || request.status === 'CONFIRMED') {
+      const recalculatedTotal = calculateQuotedPrice(resultingItems);
+      if (recalculatedTotal > 2000000000) {
+        const err = new Error('Tổng giá chốt vượt quá giới hạn cho phép của hệ thống (2.000.000.000 VNĐ).');
+        err.statusCode = 400;
+        throw err;
+      }
+      requestUpdate.quoted_price = recalculatedTotal > 0 ? recalculatedTotal : null;
     }
 
     if (typeof request.update === 'function') {

@@ -495,7 +495,7 @@ describe('ManageCustomerRequestsPage Component', () => {
       // Điền đủ cho sản phẩm 1 (vẫn thiếu sản phẩm 2 -> nút vẫn disabled)
       const fileInputs = screen.getAllByLabelText(/Chọn ảnh bản vẽ kỹ thuật/i);
       await user.upload(fileInputs[0], new File(['img-101'], 'banve-101.jpg', { type: 'image/jpeg' }));
-      await user.type(screen.getByLabelText(/Mô tả quy cách kỹ thuật cho món này/i, { selector: '#item-description-101' }), 'Gỗ sồi sơn PU mờ');
+      await user.type(screen.getByLabelText(/Mô tả từ khách hàng/i, { selector: '#item-description-101' }), 'Gỗ sồi sơn PU mờ');
       await user.type(screen.getByLabelText('Đơn giá chốt cho Bàn họp gỗ sồi tự nhiên 3m2'), '18000000');
 
       expect(screen.getByText(/Chưa gửi sang Sales \(1\/2 món đủ\)/i)).toBeInTheDocument();
@@ -503,7 +503,7 @@ describe('ManageCustomerRequestsPage Component', () => {
 
       // Điền đủ cho sản phẩm 2 -> mở khóa nút gửi duy nhất
       await user.upload(fileInputs[1], new File(['img-105'], 'banve-105.jpg', { type: 'image/jpeg' }));
-      await user.type(screen.getByLabelText(/Mô tả quy cách kỹ thuật cho món này/i, { selector: '#item-description-105' }), 'Đệm bọc da bò Ý');
+      await user.type(screen.getByLabelText(/Mô tả từ khách hàng/i, { selector: '#item-description-105' }), 'Đệm bọc da bò Ý');
       await user.type(screen.getByLabelText('Đơn giá chốt cho Ghế chủ tọa gỗ sồi'), '3000000');
       await user.type(screen.getByLabelText(/Ghi chú chốt giá với khách hàng/i), 'Đã chốt trọn bộ với anh Long');
 
@@ -601,6 +601,234 @@ describe('ManageCustomerRequestsPage Component', () => {
       expect(toast.error).toHaveBeenCalledWith(
         'Yêu cầu này đã được lập hợp đồng, không thể thay đổi thiết kế hoặc giá chốt.'
       );
+    });
+  });
+
+  it('edits all request and item fields inline without opening a separate modal and updates detail live', async () => {
+    const editableRequest = {
+      requestId: 501,
+      requestCode: 'REQ-WOOD-202611-001',
+      customerName: 'Trần Văn Long',
+      contactName: 'Trần Văn Long',
+      customerPhone: '0912345678',
+      contactPhone: '0912345678',
+      contactEmail: 'long@example.com',
+      deliveryAddress: '10 Lê Lợi, Q1',
+      title: 'Bộ bàn họp cũ',
+      description: 'Yêu cầu ban đầu',
+      staffNote: '',
+      budgetMin: 15000000,
+      budgetMax: 25000000,
+      expectedDate: '2026-12-30',
+      orderType: 'CUSTOM',
+      status: 'DESIGNING',
+      createdAt: '2026-11-24T08:00:00Z',
+      items: [
+        {
+          requestItemId: 101,
+          itemName: 'Bàn họp gỗ sồi tự nhiên 3m2',
+          categoryId: 1,
+          roomId: 2,
+          materialId: 3,
+          colorId: 4,
+          quantity: 1,
+          unitPrice: 18000000,
+          lengthCm: 320,
+          widthCm: 120,
+          heightCm: 76,
+          description: 'Gỗ sồi Bắc Mỹ',
+          images: [],
+        },
+      ],
+      images: [],
+    };
+
+    const updatedRequest = {
+      ...editableRequest,
+      customerName: 'Trần Minh Khôi',
+      contactName: 'Trần Minh Khôi',
+      title: 'Bộ bàn họp gỗ óc chó mới',
+      description: 'Đã thống nhất đổi loại gỗ',
+      staffNote: 'Gửi lại cho Sales chốt hợp đồng',
+      updatedAt: '2026-12-20T14:00:00Z',
+      items: [
+        {
+          ...editableRequest.items[0],
+          itemName: 'Bàn họp gỗ óc chó 3m2',
+          categoryId: 1,
+          roomId: 2,
+          materialId: 3,
+          colorId: 5,
+          quantity: 2,
+          lengthCm: 350,
+          unitPrice: 20000000,
+          description: 'Gỗ óc chó tự nhiên',
+        },
+      ],
+    };
+
+    saleOrderService.getProductMetadata.mockResolvedValue({
+      data: {
+        categories: [{ categoryId: 1, categoryName: 'Bàn làm việc' }],
+        rooms: [{ roomId: 2, roomName: 'Phòng họp' }],
+        materials: [{ materialId: 3, materialName: 'Gỗ sồi Nga' }],
+        colors: [
+          { colorId: 4, colorName: 'Nâu óc chó', hexValue: '#5c4033' },
+          { colorId: 5, colorName: 'Vàng sồi tự nhiên', hexValue: '#c69c6d' },
+        ],
+      },
+    });
+    saleOrderService.getRequestById.mockResolvedValueOnce({ data: editableRequest });
+    saleOrderService.updateRequestByOwner.mockResolvedValueOnce({
+      status: 200,
+      message: 'Cập nhật thông tin chi tiết yêu cầu thành công.',
+      data: updatedRequest,
+    });
+
+    const user = userEvent.setup();
+    render(<ManageCustomerRequestsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('REQ-WOOD-202611-001')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getAllByRole('button', { name: /Xem & Gửi thiết kế/i })[0]);
+    const editButton = await screen.findByRole('button', { name: /Chỉnh sửa thông tin/i });
+
+    // Kiểm tra hiển thị đầy đủ danh mục, phòng, chất liệu, màu sắc ở chế độ xem
+    await waitFor(() => {
+      expect(screen.getByText('Bàn làm việc')).toBeInTheDocument();
+      expect(screen.getByText('Phòng họp')).toBeInTheDocument();
+      expect(screen.getByText('Gỗ sồi Nga')).toBeInTheDocument();
+      expect(screen.getByText('Nâu óc chó')).toBeInTheDocument();
+    });
+
+    await user.click(editButton);
+
+    // Không mở modal/dialog chỉnh sửa riêng
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const saveBtn = screen.getByRole('button', { name: /Lưu thay đổi/i });
+    expect(saveBtn).toBeInTheDocument();
+    const actionGroup = saveBtn.parentElement;
+    expect(within(actionGroup).getByRole('button', { name: 'Hủy' })).toBeInTheDocument();
+
+    // Chỉnh sửa trực tiếp thông tin khách hàng, yêu cầu và ghi chú
+    const nameInput = screen.getByLabelText(/Họ tên khách hàng/i);
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Trần Minh Khôi');
+
+    const titleInput = screen.getByLabelText(/Tiêu đề đặt đóng/i);
+    await user.clear(titleInput);
+    await user.type(titleInput, 'Bộ bàn họp gỗ óc chó mới');
+
+    // Không hiển thị các ô nhập đã bỏ
+    expect(screen.queryByLabelText(/Ngân sách từ/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Ngân sách đến/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Yêu cầu từ khách hàng/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Ghi chú nội bộ \/ gửi Sales/i)).not.toBeInTheDocument();
+
+    // Chỉnh sửa trực tiếp thông tin chi tiết sản phẩm tại vị trí hiển thị
+    const lenInput = screen.getByLabelText(/Dài \(cm\)/i);
+    await user.clear(lenInput);
+    await user.type(lenInput, '350');
+
+    const qtyInput = screen.getByLabelText(/^Số lượng$/i);
+    await user.clear(qtyInput);
+    await user.type(qtyInput, '2');
+
+    const priceInput = screen.getByLabelText(/^Đơn giá dự kiến$/i);
+    await user.clear(priceInput);
+    await user.type(priceInput, '20000000');
+
+    const colorSelect = screen.getByLabelText(/^Màu sắc$/i);
+    await user.selectOptions(colorSelect, '5');
+
+    await user.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
+
+    await waitFor(() => {
+      expect(saleOrderService.updateRequestByOwner).toHaveBeenCalledWith(
+        501,
+        expect.objectContaining({
+          contactName: 'Trần Minh Khôi',
+          title: 'Bộ bàn họp gỗ óc chó mới',
+          items: [
+            expect.objectContaining({
+              requestItemId: 101,
+              categoryId: 1,
+              roomId: 2,
+              materialId: 3,
+              colorId: 5,
+              lengthCm: 350,
+              quantity: 2,
+              unitPrice: 20000000,
+            }),
+          ],
+        })
+      );
+      expect(toast.success).toHaveBeenCalledWith(
+        'Cập nhật thông tin chi tiết yêu cầu thành công.'
+      );
+      expect(screen.getByText('Bộ bàn họp gỗ óc chó mới')).toBeInTheDocument();
+      expect(screen.getByText('Vàng sồi tự nhiên')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Chỉnh sửa thông tin/i })).toBeInTheDocument();
+    });
+  });
+
+  it('reverts inline edits when clicking Cancel without calling API', async () => {
+    const user = userEvent.setup();
+    render(<ManageCustomerRequestsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('REQ-WOOD-202611-001')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getAllByRole('button', { name: /Xem & Gửi thiết kế/i })[0]);
+    await user.click(await screen.findByRole('button', { name: /Chỉnh sửa thông tin/i }));
+
+    const nameInput = screen.getByLabelText(/Họ tên khách hàng/i);
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Tên tạm chưa lưu');
+
+    const saveBtn = screen.getByRole('button', { name: /Lưu thay đổi/i });
+    await user.click(within(saveBtn.parentElement).getByRole('button', { name: 'Hủy' }));
+
+    expect(saleOrderService.updateRequestByOwner).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText(/Họ tên khách hàng/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText('Trần Văn Long').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Tên tạm chưa lưu')).not.toBeInTheDocument();
+  });
+
+  it('displays RFC 7807 detail and traceId inline when updateRequestByOwner fails', async () => {
+    saleOrderService.updateRequestByOwner.mockRejectedValueOnce({
+      response: {
+        data: {
+          detail: 'Yêu cầu này đã được lập hợp đồng, không thể thay đổi thiết kế hoặc giá chốt.',
+          traceId: 'trace-err-501',
+        },
+      },
+    });
+
+    const user = userEvent.setup();
+    render(<ManageCustomerRequestsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('REQ-WOOD-202611-001')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getAllByRole('button', { name: /Xem & Gửi thiết kế/i })[0]);
+    await user.click(await screen.findByRole('button', { name: /Chỉnh sửa thông tin/i }));
+
+    const titleInput = screen.getByLabelText(/Tiêu đề đặt đóng/i);
+    await user.clear(titleInput);
+    await user.type(titleInput, 'Tiêu đề mới');
+
+    await user.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Yêu cầu này đã được lập hợp đồng, không thể thay đổi thiết kế hoặc giá chốt.')
+      ).toBeInTheDocument();
+      expect(screen.getByText(/trace-err-501/)).toBeInTheDocument();
     });
   });
 });

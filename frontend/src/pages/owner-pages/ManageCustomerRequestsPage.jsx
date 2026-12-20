@@ -34,14 +34,18 @@ import {
   Layers,
   Ban,
   AlertTriangle,
+  Pencil,
+  Save,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import {
   getRequests,
   getRequestById,
+  getProductMetadata,
   deleteRequestDesignImage,
   submitRequestDesignAndQuote,
+  updateRequestByOwner,
   cancelRequest,
 } from '../../services/saleOrderService';
 import {
@@ -129,15 +133,79 @@ function DesignStatusBadge({ count = 0 }) {
   );
 }
 
+const INLINE_PHONE_REGEX = /^[0-9+\-\s()]{7,20}$/;
+const INLINE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const inlineInputClass =
+  'w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-[var(--text-xs)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] transition-colors duration-[var(--duration-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:bg-[var(--color-surface-muted)] disabled:opacity-70';
+
+function buildInlineEditForm(reqData) {
+  const itemsByKey = {};
+  (reqData?.items || []).forEach((it, idx) => {
+    const key = String(it.requestItemId || idx);
+    itemsByKey[key] = {
+      requestItemId: it.requestItemId || null,
+      itemName: it.itemName || '',
+      categoryId: it.categoryId ? String(it.categoryId) : '',
+      roomId: it.roomId ? String(it.roomId) : '',
+      materialId: it.materialId ? String(it.materialId) : '',
+      colorId: it.colorId ? String(it.colorId) : '',
+      lengthCm:
+        it.lengthCm !== null && it.lengthCm !== undefined && String(it.lengthCm) !== ''
+          ? String(it.lengthCm)
+          : '',
+      widthCm:
+        it.widthCm !== null && it.widthCm !== undefined && String(it.widthCm) !== ''
+          ? String(it.widthCm)
+          : '',
+      heightCm:
+        it.heightCm !== null && it.heightCm !== undefined && String(it.heightCm) !== ''
+          ? String(it.heightCm)
+          : '',
+      quantity: String(Math.max(1, Number(it.quantity) || 1)),
+      unitPrice:
+        it.unitPrice !== null && it.unitPrice !== undefined && Number(it.unitPrice) > 0
+          ? String(Math.round(Number(it.unitPrice)))
+          : '',
+      description: it.description || it.technicalNotes || '',
+    };
+  });
+
+  return {
+    contactName: reqData?.contactName || reqData?.customerName || '',
+    contactPhone: reqData?.contactPhone || reqData?.customerPhone || '',
+    contactEmail: reqData?.contactEmail || reqData?.customerEmail || '',
+    deliveryAddress: reqData?.deliveryAddress || '',
+    title: reqData?.title || '',
+    expectedDate: reqData?.expectedDate ? String(reqData.expectedDate).slice(0, 10) : '',
+    budgetMin:
+      reqData?.budgetMin !== null && reqData?.budgetMin !== undefined && Number(reqData.budgetMin) > 0
+        ? String(Math.round(Number(reqData.budgetMin)))
+        : '',
+    budgetMax:
+      reqData?.budgetMax !== null && reqData?.budgetMax !== undefined && Number(reqData.budgetMax) > 0
+        ? String(Math.round(Number(reqData.budgetMax)))
+        : '',
+    description: reqData?.description || '',
+    staffNote: reqData?.staffNote || '',
+    itemsByKey,
+  };
+}
+
 // ─── Component Thẻ Bản Thiết Kế Cho Từng Sản Phẩm ────────────────
 function ItemDesignCard({
   item,
   index,
   requestId,
   generalImages = [],
+  metadata = { categories: [], rooms: [], materials: [], colors: [] },
   draft = null,
   readOnly = false,
   isPriceFinalized = false,
+  isEditingInfo = false,
+  editDraft = null,
+  savingEdit = false,
+  onEditDraftChange,
   onDraftChange,
   onUpdated,
 }) {
@@ -237,76 +305,377 @@ function ItemDesignCard({
   const isUsingGeneral = directCustomerImages.length === 0 && customerImages.length > 0;
   const totalOwnerAndPending = ownerImages.length + (selectedFile ? 1 : 0);
 
+  const categoryObj = (metadata?.categories || []).find(
+    (c) => String(c.categoryId) === String(item.categoryId)
+  );
+  const roomObj = (metadata?.rooms || []).find(
+    (r) => String(r.roomId) === String(item.roomId)
+  );
+  const materialObj = (metadata?.materials || []).find(
+    (m) => String(m.materialId) === String(item.materialId)
+  );
+  const colorObj = (metadata?.colors || []).find(
+    (c) => String(c.colorId) === String(item.colorId)
+  );
+  const selectedEditColorObj = isEditingInfo && editDraft?.colorId
+    ? (metadata?.colors || []).find((c) => String(c.colorId) === String(editDraft.colorId))
+    : null;
+  const categoryLabel = item.categoryName || categoryObj?.categoryName || '';
+  const roomLabel = item.roomName || roomObj?.roomName || '';
+  const materialLabel = item.materialName || materialObj?.materialName || '';
+  const colorLabel = item.colorName || colorObj?.colorName || '';
+  const colorHex = item.colorHex || colorObj?.hexValue || '';
+  const hasAnyAttribute = Boolean(categoryLabel || roomLabel || materialLabel || colorLabel);
+
   return (
     <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-xs space-y-3.5 transition hover:border-amber-400">
       {/* Header sản phẩm */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-stone-100">
-        <div className="flex items-start gap-2.5">
-          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-stone-100 font-mono text-xs font-semibold text-stone-700">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between pb-3 border-b border-stone-100">
+        <div className="flex items-start gap-2.5 flex-1 min-w-0">
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-stone-100 font-mono text-xs font-semibold text-stone-700 mt-0.5">
             #{index + 1}
           </div>
-          <div>
-            <h4 className="font-semibold text-xs text-stone-900">{item.itemName}</h4>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500 mt-0.5">
-              <span>
-                Kích thước:{' '}
-                <strong className="font-mono text-stone-700">
-                  {item.lengthCm && item.widthCm && item.heightCm
-                    ? `${item.lengthCm} × ${item.widthCm} × ${item.heightCm} cm`
-                    : 'Theo thiết kế'}
-                </strong>
-              </span>
-              <span>•</span>
-              <span>
-                Số lượng: <strong className="font-mono text-stone-700">{item.quantity}</strong>
-              </span>
-              <span>•</span>
-              <span>
-                {isPriceFinalized ? 'Đơn giá chốt:' : 'Đơn giá dự kiến:'}{' '}
-                <strong className={`font-mono ${Number(item.unitPrice) > 0 ? 'text-amber-900' : 'text-stone-500 font-medium'}`}>
-                  {Number(item.unitPrice) > 0 ? formatCurrency(item.unitPrice) : 'Chờ báo giá'}
-                </strong>
-              </span>
-            </div>
+          <div className="flex-1 min-w-0">
+            {isEditingInfo && editDraft ? (
+              <div className="space-y-2.5">
+                <div>
+                  <label htmlFor={`inline-item-name-${item.requestItemId || index}`} className="sr-only">
+                    Tên sản phẩm #{index + 1}
+                  </label>
+                  <input
+                    id={`inline-item-name-${item.requestItemId || index}`}
+                    type="text"
+                    maxLength={200}
+                    value={editDraft.itemName}
+                    onChange={(e) => onEditDraftChange && onEditDraftChange({ itemName: e.target.value })}
+                    disabled={savingEdit}
+                    placeholder="Tên sản phẩm"
+                    className={`${inlineInputClass} font-semibold`}
+                  />
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <div>
+                    <label
+                      htmlFor={`inline-item-len-${item.requestItemId || index}`}
+                      className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5"
+                    >
+                      Dài (cm)
+                    </label>
+                    <input
+                      id={`inline-item-len-${item.requestItemId || index}`}
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={editDraft.lengthCm}
+                      onChange={(e) => onEditDraftChange && onEditDraftChange({ lengthCm: e.target.value })}
+                      disabled={savingEdit}
+                      placeholder="cm"
+                      className={`${inlineInputClass} font-mono tabular-nums`}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor={`inline-item-wid-${item.requestItemId || index}`}
+                      className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5"
+                    >
+                      Rộng (cm)
+                    </label>
+                    <input
+                      id={`inline-item-wid-${item.requestItemId || index}`}
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={editDraft.widthCm}
+                      onChange={(e) => onEditDraftChange && onEditDraftChange({ widthCm: e.target.value })}
+                      disabled={savingEdit}
+                      placeholder="cm"
+                      className={`${inlineInputClass} font-mono tabular-nums`}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor={`inline-item-hei-${item.requestItemId || index}`}
+                      className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5"
+                    >
+                      Cao (cm)
+                    </label>
+                    <input
+                      id={`inline-item-hei-${item.requestItemId || index}`}
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={editDraft.heightCm}
+                      onChange={(e) => onEditDraftChange && onEditDraftChange({ heightCm: e.target.value })}
+                      disabled={savingEdit}
+                      placeholder="cm"
+                      className={`${inlineInputClass} font-mono tabular-nums`}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor={`inline-item-qty-${item.requestItemId || index}`}
+                      className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5"
+                    >
+                      Số lượng
+                    </label>
+                    <input
+                      id={`inline-item-qty-${item.requestItemId || index}`}
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={editDraft.quantity}
+                      onChange={(e) => onEditDraftChange && onEditDraftChange({ quantity: e.target.value })}
+                      disabled={savingEdit}
+                      className={`${inlineInputClass} font-mono tabular-nums`}
+                    />
+                  </div>
+                  <div className="col-span-2 sm:col-span-1">
+                    <label
+                      htmlFor={`inline-item-price-${item.requestItemId || index}`}
+                      className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5"
+                    >
+                      {isPriceFinalized ? 'Đơn giá chốt' : 'Đơn giá dự kiến'}
+                    </label>
+                    <input
+                      id={`inline-item-price-${item.requestItemId || index}`}
+                      type="number"
+                      min="0"
+                      step="50000"
+                      value={editDraft.unitPrice}
+                      onChange={(e) => onEditDraftChange && onEditDraftChange({ unitPrice: e.target.value })}
+                      disabled={savingEdit}
+                      placeholder="VNĐ"
+                      className={`${inlineInputClass} font-mono tabular-nums`}
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  <div>
+                    <label
+                      htmlFor={`inline-item-cat-${item.requestItemId || index}`}
+                      className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5"
+                    >
+                      Danh mục
+                    </label>
+                    <select
+                      id={`inline-item-cat-${item.requestItemId || index}`}
+                      value={editDraft.categoryId}
+                      onChange={(e) => onEditDraftChange && onEditDraftChange({ categoryId: e.target.value })}
+                      disabled={savingEdit}
+                      className={inlineInputClass}
+                    >
+                      <option value="">-- Chọn danh mục --</option>
+                      {(metadata?.categories || []).map((c) => (
+                        <option key={c.categoryId} value={String(c.categoryId)}>
+                          {c.categoryName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor={`inline-item-room-${item.requestItemId || index}`}
+                      className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5"
+                    >
+                      Không gian phòng
+                    </label>
+                    <select
+                      id={`inline-item-room-${item.requestItemId || index}`}
+                      value={editDraft.roomId}
+                      onChange={(e) => onEditDraftChange && onEditDraftChange({ roomId: e.target.value })}
+                      disabled={savingEdit}
+                      className={inlineInputClass}
+                    >
+                      <option value="">-- Chọn phòng --</option>
+                      {(metadata?.rooms || []).map((r) => (
+                        <option key={r.roomId} value={String(r.roomId)}>
+                          {r.roomName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor={`inline-item-mat-${item.requestItemId || index}`}
+                      className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5"
+                    >
+                      Chất liệu gỗ
+                    </label>
+                    <select
+                      id={`inline-item-mat-${item.requestItemId || index}`}
+                      value={editDraft.materialId}
+                      onChange={(e) => onEditDraftChange && onEditDraftChange({ materialId: e.target.value })}
+                      disabled={savingEdit}
+                      className={inlineInputClass}
+                    >
+                      <option value="">-- Chọn chất liệu --</option>
+                      {(metadata?.materials || []).map((m) => (
+                        <option key={m.materialId} value={String(m.materialId)}>
+                          {m.materialName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor={`inline-item-col-${item.requestItemId || index}`}
+                      className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5"
+                    >
+                      Màu sắc
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      {selectedEditColorObj?.hexValue && (
+                        <span
+                          className="h-5 w-5 shrink-0 rounded-full border border-[var(--color-border)]"
+                          style={{ backgroundColor: selectedEditColorObj.hexValue }}
+                          title={selectedEditColorObj.colorName}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <select
+                        id={`inline-item-col-${item.requestItemId || index}`}
+                        value={editDraft.colorId}
+                        onChange={(e) => onEditDraftChange && onEditDraftChange({ colorId: e.target.value })}
+                        disabled={savingEdit}
+                        className={inlineInputClass}
+                      >
+                        <option value="">-- Chọn màu sắc --</option>
+                        {(metadata?.colors || []).map((c) => (
+                          <option key={c.colorId} value={String(c.colorId)}>
+                            {c.colorName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <h4 className="font-semibold text-xs text-stone-900">{item.itemName}</h4>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500 mt-0.5">
+                  <span>
+                    Kích thước:{' '}
+                    <strong className="font-mono text-stone-700">
+                      {item.lengthCm && item.widthCm && item.heightCm
+                        ? `${item.lengthCm} × ${item.widthCm} × ${item.heightCm} cm`
+                        : 'Theo thiết kế'}
+                    </strong>
+                  </span>
+                  <span>•</span>
+                  <span>
+                    Số lượng: <strong className="font-mono text-stone-700">{item.quantity}</strong>
+                  </span>
+                  <span>•</span>
+                  <span>
+                    {isPriceFinalized ? 'Đơn giá chốt:' : 'Đơn giá dự kiến:'}{' '}
+                    <strong className={`font-mono ${Number(item.unitPrice) > 0 ? 'text-amber-900' : 'text-stone-500 font-medium'}`}>
+                      {Number(item.unitPrice) > 0 ? formatCurrency(item.unitPrice) : 'Chờ báo giá'}
+                    </strong>
+                  </span>
+                </div>
+                {hasAnyAttribute && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-text-muted)] mt-1">
+                    {categoryLabel && (
+                      <span>
+                        Danh mục: <strong className="font-medium text-[var(--color-text)]">{categoryLabel}</strong>
+                      </span>
+                    )}
+                    {roomLabel && (
+                      <span>
+                        Phòng: <strong className="font-medium text-[var(--color-text)]">{roomLabel}</strong>
+                      </span>
+                    )}
+                    {materialLabel && (
+                      <span>
+                        Chất liệu: <strong className="font-medium text-[var(--color-text)]">{materialLabel}</strong>
+                      </span>
+                    )}
+                    {colorLabel && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>Màu sắc:</span>
+                        {colorHex && (
+                          <span
+                            className="inline-block h-3 w-3 rounded-full border border-[var(--color-border)] shrink-0"
+                            style={{ backgroundColor: colorHex }}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <strong className="font-medium text-[var(--color-text)]">{colorLabel}</strong>
+                      </span>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-center flex-wrap">
-          {totalOwnerAndPending > 0 ? (
-            <span key="item-has-images" className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 border border-emerald-200">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
-              <span>
-                {ownerImages.length > 0
-                  ? `Đã có ${ownerImages.length} bản vẽ`
-                  : 'Đã chọn bản vẽ chờ gửi'}
+        {!isEditingInfo && (
+          <div className="flex items-center shrink-0 self-start">
+            {totalOwnerAndPending > 0 ? (
+              <span key="item-has-images" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 border border-emerald-200">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                <span>
+                  {ownerImages.length > 0
+                    ? `Đã có ${ownerImages.length} bản vẽ`
+                    : 'Đã chọn bản vẽ chờ gửi'}
+                </span>
               </span>
-            </span>
-          ) : (
-            <span key="item-no-images" className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600 border border-stone-200">
-              <Clock className="h-3.5 w-3.5 text-stone-400" />
-              <span>Chưa có bản vẽ</span>
-            </span>
-          )}
-          {customerImages.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-700 border border-stone-200">
-              {customerImages.length} ảnh khách
-            </span>
-          )}
-          {ownerImages.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 border border-amber-300">
-              {ownerImages.length} bản vẽ xưởng
-            </span>
-          )}
-        </div>
+            ) : (
+              <span key="item-no-images" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600 border border-stone-200">
+                <Clock className="h-3.5 w-3.5 text-stone-400" />
+                <span>Chưa có bản vẽ</span>
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Mô tả kỹ thuật hiện tại của món */}
-      {item.description && (
+      {/* Mô tả từ khách hàng cho món này (hiển thị & chỉnh sửa đúng 1 chỗ, không lặp ở khung tải bản vẽ) */}
+      {isEditingInfo && editDraft ? (
+        <div className="rounded-lg bg-stone-50 border border-stone-200 p-2.5 text-xs text-stone-700 space-y-1">
+          <label
+            htmlFor={`inline-item-desc-${item.requestItemId || index}`}
+            className="font-semibold text-stone-800 block"
+          >
+            Mô tả từ khách hàng:
+          </label>
+          <textarea
+            id={`inline-item-desc-${item.requestItemId || index}`}
+            rows={2}
+            maxLength={500}
+            value={editDraft.description}
+            onChange={(e) => onEditDraftChange && onEditDraftChange({ description: e.target.value })}
+            disabled={savingEdit}
+            placeholder="Nhập mô tả yêu cầu của khách hàng cho sản phẩm này..."
+            className={inlineInputClass}
+          />
+        </div>
+      ) : item.description ? (
         <div className="rounded-lg bg-stone-50 border border-stone-200 p-2.5 text-xs text-stone-700">
-          <span className="font-semibold text-stone-800 block mb-0.5">Mô tả quy cách kỹ thuật hiện tại:</span>
+          <span className="font-semibold text-stone-800 block mb-0.5">Mô tả từ khách hàng:</span>
           <p className="whitespace-pre-line">{item.description}</p>
         </div>
-      )}
+      ) : !readOnly ? (
+        <div className="rounded-lg bg-stone-50 border border-stone-200 p-2.5 text-xs text-stone-700 space-y-1">
+          <label
+            htmlFor={`item-description-${item.requestItemId || index}`}
+            className="font-semibold text-stone-800 block"
+          >
+            Mô tả từ khách hàng: <span className="text-rose-600">*</span>
+          </label>
+          <textarea
+            id={`item-description-${item.requestItemId || index}`}
+            rows={2}
+            maxLength={500}
+            value={description}
+            onChange={(e) => onDraftChange && onDraftChange({ description: e.target.value })}
+            placeholder="Chưa có mô tả từ khách hàng. Nhập bổ sung trước khi gửi sang Sales..."
+            className={inlineInputClass}
+          />
+        </div>
+      ) : null}
 
       {/* ── Khối đối chiếu: Ảnh của khách vs Bản vẽ của Chủ xưởng ── */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -371,129 +740,109 @@ function ItemDesignCard({
         </div>
       </div>
 
-      {/* Khối nhập bản thiết kế & mô tả kỹ thuật cho món (sẽ gửi chung qua 1 nút ở cuối) */}
+      {/* Khối tải bản vẽ kỹ thuật mới cho món (gửi chung qua 1 nút ở cuối) */}
       {!readOnly && (
         <div className="rounded-lg bg-stone-50 p-3.5 border border-stone-200 space-y-3">
           <p className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
             <FileUp className="h-4 w-4 text-stone-600" />
-            Tải ảnh bản vẽ kỹ thuật mới và cập nhật quy cách mộng/gỗ:
+            Tải ảnh bản vẽ kỹ thuật mới:
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-            <div>
-              <label
-                htmlFor={`design-file-${item.requestItemId || index}`}
-                className="block text-xs font-medium text-stone-700 mb-1"
-              >
-                Chọn ảnh bản vẽ kỹ thuật / phối cảnh (JPG, PNG, PDF tối đa 20MB){' '}
-                <span className="text-rose-600">*</span>
-              </label>
-              <input
-                id={`design-file-${item.requestItemId || index}`}
-                ref={fileInputRef}
-                type="file"
-                accept=".png,.jpg,.jpeg,.webp,.pdf"
-                onChange={handleFileChange}
-                className="w-full text-xs text-stone-500 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-stone-300 file:text-xs file:font-medium file:bg-white file:text-stone-700 hover:file:bg-stone-50 cursor-pointer"
-              />
-              {selectedFile && (
-                <div className="mt-2 rounded-lg border border-stone-200 bg-white p-2 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-medium text-stone-800 truncate">
-                      Ảnh mới chuẩn bị gửi: {selectedFile.name}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleClearSelectedFile}
-                      className="text-[11px] font-medium text-stone-500 hover:text-stone-800 underline shrink-0"
+          <div>
+            <label
+              htmlFor={`design-file-${item.requestItemId || index}`}
+              className="block text-xs font-medium text-stone-700 mb-1"
+            >
+              Chọn ảnh bản vẽ kỹ thuật / phối cảnh (JPG, PNG, PDF tối đa 20MB){' '}
+              <span className="text-rose-600">*</span>
+            </label>
+            <input
+              id={`design-file-${item.requestItemId || index}`}
+              ref={fileInputRef}
+              type="file"
+              accept=".png,.jpg,.jpeg,.webp,.pdf"
+              onChange={handleFileChange}
+              className="w-full text-xs text-stone-500 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-stone-300 file:text-xs file:font-medium file:bg-white file:text-stone-700 hover:file:bg-stone-50 cursor-pointer"
+            />
+            {selectedFile && (
+              <div className="mt-2 rounded-lg border border-stone-200 bg-white p-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium text-stone-800 truncate">
+                    Ảnh mới chuẩn bị gửi: {selectedFile.name}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleClearSelectedFile}
+                    className="text-[11px] font-medium text-stone-500 hover:text-stone-800 underline shrink-0"
+                  >
+                    Bỏ chọn
+                  </button>
+                </div>
+                {filePreview && (
+                  <img
+                    src={filePreview}
+                    alt={`Xem trước bản vẽ ${item.itemName}`}
+                    className="h-24 w-auto max-w-full rounded border border-stone-200 object-contain"
+                  />
+                )}
+              </div>
+            )}
+            {displaySavedImages.length > 0 && (
+              <div className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50/75 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    {justSent
+                      ? 'Đã gửi sang Sales & lưu giữ bản vẽ:'
+                      : `Bản vẽ đã gửi sang Sales (${displaySavedImages.length}):`}
+                  </span>
+                  {latestSavedImage?.imageUrl && (
+                    <a
+                      href={latestSavedImage.imageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] font-medium text-emerald-700 hover:underline inline-flex items-center gap-0.5 shrink-0"
                     >
-                      Bỏ chọn
-                    </button>
-                  </div>
-                  {filePreview && (
-                    <img
-                      src={filePreview}
-                      alt={`Xem trước bản vẽ ${item.itemName}`}
-                      className="h-24 w-auto max-w-full rounded border border-stone-200 object-contain"
-                    />
+                      <ExternalLink className="h-3 w-3" /> Mở lớn
+                    </a>
                   )}
                 </div>
-              )}
-              {displaySavedImages.length > 0 && (
-                <div className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50/75 p-2.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      {justSent
-                        ? 'Đã gửi sang Sales & lưu giữ bản vẽ:'
-                        : `Bản vẽ đã gửi sang Sales (${displaySavedImages.length}):`}
-                    </span>
-                    {latestSavedImage?.imageUrl && (
-                      <a
-                        href={latestSavedImage.imageUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[11px] font-medium text-emerald-700 hover:underline inline-flex items-center gap-0.5 shrink-0"
+                <div className="flex flex-wrap gap-2">
+                  {displaySavedImages.map((img, imgIdx) => {
+                    const imgId = img.imageId || img.requestImageId || imgIdx;
+                    const isPdf = isPdfDesignUrl(img.imageUrl);
+                    const isLatest = imgIdx === displaySavedImages.length - 1;
+                    return (
+                      <div
+                        key={imgId}
+                        className={`rounded-lg border bg-white p-1 ${isLatest ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-stone-200'
+                          }`}
                       >
-                        <ExternalLink className="h-3 w-3" /> Mở lớn
-                      </a>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {displaySavedImages.map((img, imgIdx) => {
-                      const imgId = img.imageId || img.requestImageId || imgIdx;
-                      const isPdf = isPdfDesignUrl(img.imageUrl);
-                      const isLatest = imgIdx === displaySavedImages.length - 1;
-                      return (
-                        <div
-                          key={imgId}
-                          className={`rounded-lg border bg-white p-1 ${isLatest ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-stone-200'
-                            }`}
-                        >
-                          <a href={img.imageUrl} target="_blank" rel="noreferrer" className="block">
-                            {isPdf ? (
-                              <div className="flex h-16 w-16 flex-col items-center justify-center rounded bg-stone-50 text-[10px] font-semibold text-stone-700">
-                                <ExternalLink className="h-4 w-4 text-rose-600 mb-1" />
-                                PDF #{imgIdx + 1}
-                              </div>
-                            ) : (
-                              <img
-                                src={img.imageUrl}
-                                alt={`Bản vẽ ${imgIdx + 1}`}
-                                className="h-16 w-16 rounded object-cover"
-                              />
-                            )}
-                          </a>
-                          {isLatest && (
-                            <span className="mt-0.5 block text-center text-[10px] font-semibold text-emerald-700">
-                              Mới nhất
-                            </span>
+                        <a href={img.imageUrl} target="_blank" rel="noreferrer" className="block">
+                          {isPdf ? (
+                            <div className="flex h-16 w-16 flex-col items-center justify-center rounded bg-stone-50 text-[10px] font-semibold text-stone-700">
+                              <ExternalLink className="h-4 w-4 text-rose-600 mb-1" />
+                              PDF #{imgIdx + 1}
+                            </div>
+                          ) : (
+                            <img
+                              src={img.imageUrl}
+                              alt={`Bản vẽ ${imgIdx + 1}`}
+                              className="h-16 w-16 rounded object-cover"
+                            />
                           )}
-                        </div>
-                      );
-                    })}
-                  </div>
+                        </a>
+                        {isLatest && (
+                          <span className="mt-0.5 block text-center text-[10px] font-semibold text-emerald-700">
+                            Mới nhất
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
-            </div>
-
-            <div>
-              <label
-                htmlFor={`item-description-${item.requestItemId || index}`}
-                className="block text-xs font-medium text-stone-700 mb-1"
-              >
-                Mô tả quy cách kỹ thuật cho món này <span className="text-rose-600">*</span>
-              </label>
-              <textarea
-                id={`item-description-${item.requestItemId || index}`}
-                rows={3}
-                maxLength={500}
-                value={description}
-                onChange={(e) => onDraftChange && onDraftChange({ description: e.target.value })}
-                placeholder="Quy cách kích thước chi tiết, loại gỗ tự nhiên, độ ẩm tiêu chuẩn, kết cấu mộng âm dương, màu sơn PU..."
-                className="w-full rounded-lg border border-stone-300 bg-white p-2 text-xs text-stone-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-stone-900"
-              />
-            </div>
+              </div>
+            )}
           </div>
 
           {submitError && (
@@ -677,7 +1026,7 @@ function FinalQuoteSection({
     setPricesByItem(buildInitialPrices(detail?.items || []));
     setNote(detail?.staffNote || '');
     setQuoteError('');
-  }, [detail?.requestId, detail?.status, detail?.quotedAt, detail?.quotedPrice, detail?.staffNote, buildInitialPrices]);
+  }, [detail?.requestId, detail?.status, detail?.quotedAt, detail?.quotedPrice, detail?.staffNote, detail?.updatedAt, detail?.items, buildInitialPrices]);
 
   const computedTotal = useMemo(() => {
     return items.reduce((sum, it, idx) => {
@@ -1053,7 +1402,7 @@ function FinalQuoteSection({
   );
 }
 
-// ─── Detail Modal (Quản lý bản thiết kế từng sản phẩm) ─────────
+// ─── Detail Modal (Quản lý bản thiết kế từng sản phẩm + chỉnh sửa trực tiếp) ─────────
 function RequestDetailModal({
   requestId,
   refreshKey = 0,
@@ -1064,7 +1413,18 @@ function RequestDetailModal({
 }) {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [metadata, setMetadata] = useState({
+    categories: [],
+    rooms: [],
+    materials: [],
+    colors: [],
+  });
   const [designDrafts, setDesignDrafts] = useState({});
+  const [isEditingInfo, setIsEditingInfo] = useState(false);
+  const [inlineForm, setInlineForm] = useState(null);
+  const [savingInline, setSavingInline] = useState(false);
+  const [inlineError, setInlineError] = useState('');
+  const [inlineErrorTraceId, setInlineErrorTraceId] = useState('');
 
   const revokeDraftPreviews = useCallback((drafts) => {
     if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
@@ -1129,6 +1489,41 @@ function RequestDetailModal({
 
   useEffect(() => {
     let cancelled = false;
+    (async () => {
+      try {
+        const res = await getProductMetadata();
+        if (cancelled) return;
+        const raw = res?.data || res || {};
+        setMetadata({
+          categories: (raw.categories || []).map((c) => ({
+            categoryId: c.categoryId ?? c.category_id,
+            categoryName: c.categoryName ?? c.category_name ?? '',
+          })),
+          rooms: (raw.rooms || []).map((r) => ({
+            roomId: r.roomId ?? r.room_id,
+            roomName: r.roomName ?? r.room_name ?? '',
+          })),
+          materials: (raw.materials || []).map((m) => ({
+            materialId: m.materialId ?? m.material_id,
+            materialName: m.materialName ?? m.material_name ?? '',
+          })),
+          colors: (raw.colors || []).map((c) => ({
+            colorId: c.colorId ?? c.color_id,
+            colorName: c.colorName ?? c.color_name ?? '',
+            hexValue: c.hexValue ?? c.hex_value ?? '',
+          })),
+        });
+      } catch {
+        // Bỏ qua nếu không tải được metadata
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [requestId]);
+
+  useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     (async () => {
       try {
@@ -1148,7 +1543,163 @@ function RequestDetailModal({
     };
   }, [requestId, refreshKey, syncDesignDrafts]);
 
-  // Phím tắt Esc đóng Modal
+  const handleStartInlineEdit = () => {
+    if (!detail || QUOTE_LOCKED_STATUSES.includes(detail.status)) return;
+    setInlineForm(buildInlineEditForm(detail));
+    setInlineError('');
+    setInlineErrorTraceId('');
+    setIsEditingInfo(true);
+  };
+
+  const handleCancelInlineEdit = () => {
+    if (savingInline) return;
+    setIsEditingInfo(false);
+    setInlineForm(null);
+    setInlineError('');
+    setInlineErrorTraceId('');
+  };
+
+  const handleInlineFieldChange = (field, value) => {
+    if (inlineError) setInlineError('');
+    if (inlineErrorTraceId) setInlineErrorTraceId('');
+    setInlineForm((prev) => (prev ? { ...prev, [field]: value } : prev));
+  };
+
+  const handleInlineItemChange = (itemKey, patch) => {
+    if (inlineError) setInlineError('');
+    if (inlineErrorTraceId) setInlineErrorTraceId('');
+    setInlineForm((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        itemsByKey: {
+          ...prev.itemsByKey,
+          [itemKey]: {
+            ...(prev.itemsByKey[itemKey] || {}),
+            ...patch,
+          },
+        },
+      };
+    });
+  };
+
+  const handleSaveInlineEdit = async () => {
+    if (!detail || !inlineForm || savingInline) return;
+
+    if (!inlineForm.contactName.trim() || inlineForm.contactName.trim().length < 2) {
+      setInlineError('Họ tên khách hàng phải có ít nhất 2 ký tự.');
+      return;
+    }
+    if (!INLINE_PHONE_REGEX.test(inlineForm.contactPhone.trim())) {
+      setInlineError('Số điện thoại không hợp lệ (từ 7 đến 20 ký tự số).');
+      return;
+    }
+    if (inlineForm.contactEmail.trim() && !INLINE_EMAIL_REGEX.test(inlineForm.contactEmail.trim())) {
+      setInlineError('Địa chỉ email khách hàng không đúng định dạng.');
+      return;
+    }
+    if (!inlineForm.title.trim()) {
+      setInlineError('Tiêu đề đặt đóng là bắt buộc.');
+      return;
+    }
+
+    const detailItems = detail.items || [];
+    const payloadItems = [];
+    for (let i = 0; i < detailItems.length; i++) {
+      const it = detailItems[i];
+      const key = String(it.requestItemId || i);
+      const draftIt = inlineForm.itemsByKey[key] || {};
+      const label = `Sản phẩm #${i + 1}`;
+
+      if (!String(draftIt.itemName || '').trim()) {
+        setInlineError(`Vui lòng nhập tên cho ${label}.`);
+        return;
+      }
+      const qty = Number(draftIt.quantity);
+      if (!Number.isFinite(qty) || !Number.isInteger(qty) || qty <= 0) {
+        setInlineError(`Số lượng của ${label} phải là số nguyên lớn hơn 0.`);
+        return;
+      }
+      for (const [val, fieldName] of [
+        [draftIt.lengthCm, 'Chiều dài'],
+        [draftIt.widthCm, 'Chiều rộng'],
+        [draftIt.heightCm, 'Chiều cao'],
+      ]) {
+        if (val !== '' && val !== null && val !== undefined) {
+          const n = Number(val);
+          if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
+            setInlineError(`${fieldName} (cm) của ${label} phải là số nguyên dương.`);
+            return;
+          }
+        }
+      }
+      if (draftIt.unitPrice !== '' && draftIt.unitPrice !== null && draftIt.unitPrice !== undefined) {
+        const p = Number(draftIt.unitPrice);
+        if (!Number.isFinite(p) || p < 0) {
+          setInlineError(`Đơn giá của ${label} phải là số không âm.`);
+          return;
+        }
+      }
+
+      payloadItems.push({
+        requestItemId: draftIt.requestItemId || it.requestItemId || null,
+        itemName: String(draftIt.itemName).trim(),
+        categoryId: draftIt.categoryId ? Number(draftIt.categoryId) : null,
+        roomId: draftIt.roomId ? Number(draftIt.roomId) : null,
+        materialId: draftIt.materialId ? Number(draftIt.materialId) : null,
+        colorId: draftIt.colorId ? Number(draftIt.colorId) : null,
+        lengthCm: draftIt.lengthCm !== '' ? Number(draftIt.lengthCm) : null,
+        widthCm: draftIt.widthCm !== '' ? Number(draftIt.widthCm) : null,
+        heightCm: draftIt.heightCm !== '' ? Number(draftIt.heightCm) : null,
+        quantity: qty,
+        unitPrice: draftIt.unitPrice !== '' ? Math.round(Number(draftIt.unitPrice)) : null,
+        description: String(draftIt.description || '').trim() || null,
+      });
+    }
+
+    const payload = {
+      contactName: inlineForm.contactName.trim(),
+      contactPhone: inlineForm.contactPhone.trim(),
+      contactEmail: inlineForm.contactEmail.trim() || null,
+      deliveryAddress: inlineForm.deliveryAddress.trim() || null,
+      title: inlineForm.title.trim(),
+      expectedDate: inlineForm.expectedDate.trim() || null,
+      budgetMin: detail.budgetMin ?? null,
+      budgetMax: detail.budgetMax ?? null,
+      description: detail.description || null,
+      staffNote: detail.staffNote || null,
+      items: payloadItems,
+    };
+
+    setSavingInline(true);
+    setInlineError('');
+    setInlineErrorTraceId('');
+    try {
+      const res = await updateRequestByOwner(requestId, payload);
+      const updatedData = res?.data;
+      toast.success(res?.message || 'Cập nhật thông tin chi tiết yêu cầu thành công.');
+      if (updatedData) {
+        setDetail(updatedData);
+        syncDesignDrafts(updatedData, { preserveDrafts: false });
+      }
+      setIsEditingInfo(false);
+      setInlineForm(null);
+      if (onUpdated) onUpdated();
+    } catch (err) {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        'Không thể cập nhật thông tin yêu cầu. Vui lòng thử lại.';
+      const traceId = err?.response?.data?.traceId || '';
+      setInlineError(msg);
+      setInlineErrorTraceId(traceId);
+      toast.error(msg);
+    } finally {
+      setSavingInline(false);
+    }
+  };
+
+  // Phím tắt Esc đóng Modal (hoặc thoát chế độ chỉnh sửa trực tiếp)
   useEffect(() => {
     if (disableEscape) return undefined;
     const handleKeyDown = (e) => {
@@ -1212,10 +1763,67 @@ function RequestDetailModal({
                   <span className="font-semibold text-stone-700">Trạng thái:</span>
                   <OrderRequestStatusBadge status={detail.status} />
                 </div>
-                <div className="font-mono text-stone-500 text-xs">
-                  Ngày gửi: <span className="font-semibold text-stone-800">{formatDateTime(detail.createdAt || detail.createdate)}</span>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="font-mono text-stone-500 text-xs">
+                    Ngày gửi: <span className="font-semibold text-stone-800">{formatDateTime(detail.createdAt || detail.createdate)}</span>
+                  </div>
+                  {!QUOTE_LOCKED_STATUSES.includes(detail.status) && (
+                    isEditingInfo ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleCancelInlineEdit}
+                          disabled={savingInline}
+                          className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[var(--text-xs)] font-medium text-[var(--color-text)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-50"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Hủy</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSaveInlineEdit}
+                          disabled={savingInline}
+                          className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--color-accent)] px-3.5 py-1.5 text-[var(--text-xs)] font-semibold text-[var(--color-text-inverted)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-50"
+                        >
+                          {savingInline ? (
+                            <RotateCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>{savingInline ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleStartInlineEdit}
+                        className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[var(--text-xs)] font-medium text-[var(--color-text)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-[var(--color-accent)]" aria-hidden="true" />
+                        <span>Chỉnh sửa thông tin</span>
+                      </button>
+                    )
+                  )}
                 </div>
               </div>
+
+              {/* Thông báo lỗi chỉnh sửa trực tiếp (RFC 7807) */}
+              {isEditingInfo && inlineError && (
+                <div
+                  role="alert"
+                  className="flex flex-col gap-1 rounded-[var(--radius-md)] border border-[var(--color-danger)] bg-[var(--color-danger-bg)] px-3.5 py-2.5 text-[var(--text-xs)] text-[var(--color-danger)]"
+                >
+                  <div className="flex items-start gap-2 font-medium">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{inlineError}</span>
+                  </div>
+                  {inlineErrorTraceId && (
+                    <span className="pl-6 font-mono text-[var(--text-xs)] opacity-80">
+                      Mã tra cứu: {inlineErrorTraceId}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Thông báo khi yêu cầu đã hủy hoặc bị từ chối */}
               {(detail.status === 'CANCELLED' || detail.status === 'REJECTED') && (
@@ -1249,56 +1857,159 @@ function RequestDetailModal({
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
                     <User className="h-4 w-4 text-stone-600" /> Thông tin khách hàng
                   </h3>
-                  <div className="space-y-1.5 text-xs">
-                    <p className="font-bold text-stone-900 text-sm">{detail.customerName}</p>
-                    <p className="text-stone-600 flex items-center gap-2 font-mono">
-                      <Phone className="h-3.5 w-3.5 text-stone-400" />
-                      <span>{detail.customerPhone}</span>
-                    </p>
-                    {detail.customerEmail && (
-                      <p className="text-stone-600 truncate">{detail.customerEmail}</p>
-                    )}
-                    <p className="text-stone-600 flex items-start gap-2">
-                      <MapPin className="h-3.5 w-3.5 text-stone-400 mt-0.5 shrink-0" />
-                      <span>{detail.deliveryAddress || 'Chưa cung cấp địa chỉ'}</span>
-                    </p>
-                  </div>
+                  {isEditingInfo && inlineForm ? (
+                    <div className="space-y-2 text-xs">
+                      <div>
+                        <label htmlFor="inline-contact-name" className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5">
+                          Họ tên khách hàng *
+                        </label>
+                        <input
+                          id="inline-contact-name"
+                          type="text"
+                          maxLength={150}
+                          value={inlineForm.contactName}
+                          onChange={(e) => handleInlineFieldChange('contactName', e.target.value)}
+                          disabled={savingInline}
+                          className={`${inlineInputClass} font-semibold`}
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label htmlFor="inline-contact-phone" className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5">
+                            Số điện thoại *
+                          </label>
+                          <input
+                            id="inline-contact-phone"
+                            type="tel"
+                            maxLength={20}
+                            value={inlineForm.contactPhone}
+                            onChange={(e) => handleInlineFieldChange('contactPhone', e.target.value)}
+                            disabled={savingInline}
+                            className={`${inlineInputClass} font-mono tabular-nums`}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="inline-contact-email" className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5">
+                            Email
+                          </label>
+                          <input
+                            id="inline-contact-email"
+                            type="email"
+                            maxLength={255}
+                            value={inlineForm.contactEmail}
+                            onChange={(e) => handleInlineFieldChange('contactEmail', e.target.value)}
+                            disabled={savingInline}
+                            placeholder="khachhang@email.com"
+                            className={inlineInputClass}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor="inline-delivery-address" className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5">
+                          Địa chỉ giao hàng
+                        </label>
+                        <input
+                          id="inline-delivery-address"
+                          type="text"
+                          maxLength={255}
+                          value={inlineForm.deliveryAddress}
+                          onChange={(e) => handleInlineFieldChange('deliveryAddress', e.target.value)}
+                          disabled={savingInline}
+                          placeholder="Nhập địa chỉ giao hàng"
+                          className={inlineInputClass}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 text-xs">
+                      <p className="font-bold text-stone-900 text-sm">{detail.customerName}</p>
+                      <p className="text-stone-600 flex items-center gap-2 font-mono">
+                        <Phone className="h-3.5 w-3.5 text-stone-400" />
+                        <span>{detail.customerPhone}</span>
+                      </p>
+                      {detail.customerEmail && (
+                        <p className="text-stone-600 truncate">{detail.customerEmail}</p>
+                      )}
+                      <p className="text-stone-600 flex items-start gap-2">
+                        <MapPin className="h-3.5 w-3.5 text-stone-400 mt-0.5 shrink-0" />
+                        <span>{detail.deliveryAddress || 'Chưa cung cấp địa chỉ'}</span>
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded-lg border border-stone-200 p-4 space-y-2.5">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
                     <Calendar className="h-4 w-4 text-stone-600" /> Tiến độ & Phụ trách
                   </h3>
-                  <div className="space-y-1.5 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-stone-500">Tiêu đề đặt đóng:</span>
-                      <span className="font-medium text-stone-900">{detail.title}</span>
+                  {isEditingInfo && inlineForm ? (
+                    <div className="space-y-2 text-xs">
+                      <div>
+                        <label htmlFor="inline-req-title" className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5">
+                          Tiêu đề đặt đóng *
+                        </label>
+                        <input
+                          id="inline-req-title"
+                          type="text"
+                          maxLength={200}
+                          value={inlineForm.title}
+                          onChange={(e) => handleInlineFieldChange('title', e.target.value)}
+                          disabled={savingInline}
+                          className={inlineInputClass}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="inline-expected-date" className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-0.5">
+                          Ngày mong muốn
+                        </label>
+                        <input
+                          id="inline-expected-date"
+                          type="date"
+                          value={inlineForm.expectedDate}
+                          onChange={(e) => handleInlineFieldChange('expectedDate', e.target.value)}
+                          disabled={savingInline}
+                          className={inlineInputClass}
+                        />
+                      </div>
+                      {detail.assigneeName && (
+                        <div className="flex justify-between pt-1">
+                          <span className="text-stone-500">Sales phụ trách:</span>
+                          <span className="font-medium text-stone-800">{detail.assigneeName}</span>
+                        </div>
+                      )}
                     </div>
-                    {detail.expectedDate && (
+                  ) : (
+                    <div className="space-y-1.5 text-xs">
                       <div className="flex justify-between">
-                        <span className="text-stone-500">Ngày mong muốn:</span>
-                        <span className="font-medium text-stone-800">{formatDate(detail.expectedDate)}</span>
+                        <span className="text-stone-500">Tiêu đề đặt đóng:</span>
+                        <span className="font-medium text-stone-900">{detail.title}</span>
                       </div>
-                    )}
-                    {(detail.budgetMin || detail.budgetMax) && (
-                      <div className="flex justify-between">
-                        <span className="text-stone-500">Ngân sách dự kiến:</span>
-                        <span className="font-mono text-stone-800">
-                          {detail.budgetMin && detail.budgetMax
-                            ? `${formatCurrency(detail.budgetMin)} – ${formatCurrency(detail.budgetMax)}`
-                            : detail.budgetMin
-                              ? `Từ ${formatCurrency(detail.budgetMin)}`
-                              : `Đến ${formatCurrency(detail.budgetMax)}`}
-                        </span>
-                      </div>
-                    )}
-                    {detail.assigneeName && (
-                      <div className="flex justify-between">
-                        <span className="text-stone-500">Sales phụ trách:</span>
-                        <span className="font-medium text-stone-800">{detail.assigneeName}</span>
-                      </div>
-                    )}
-                  </div>
+                      {detail.expectedDate && (
+                        <div className="flex justify-between">
+                          <span className="text-stone-500">Ngày mong muốn:</span>
+                          <span className="font-medium text-stone-800">{formatDate(detail.expectedDate)}</span>
+                        </div>
+                      )}
+                      {(detail.budgetMin || detail.budgetMax) && (
+                        <div className="flex justify-between">
+                          <span className="text-stone-500">Ngân sách dự kiến:</span>
+                          <span className="font-mono text-stone-800">
+                            {detail.budgetMin && detail.budgetMax
+                              ? `${formatCurrency(detail.budgetMin)} – ${formatCurrency(detail.budgetMax)}`
+                              : detail.budgetMin
+                                ? `Từ ${formatCurrency(detail.budgetMin)}`
+                                : `Đến ${formatCurrency(detail.budgetMax)}`}
+                          </span>
+                        </div>
+                      )}
+                      {detail.assigneeName && (
+                        <div className="flex justify-between">
+                          <span className="text-stone-500">Sales phụ trách:</span>
+                          <span className="font-medium text-stone-800">{detail.assigneeName}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1333,9 +2044,14 @@ function RequestDetailModal({
                           index={idx}
                           requestId={requestId}
                           generalImages={detail.images}
+                          metadata={metadata}
                           draft={designDrafts[itemKey] || null}
                           readOnly={QUOTE_LOCKED_STATUSES.includes(detail.status)}
                           isPriceFinalized={isPriceFinalized}
+                          isEditingInfo={isEditingInfo}
+                          editDraft={inlineForm?.itemsByKey?.[itemKey] || null}
+                          savingEdit={savingInline}
+                          onEditDraftChange={(patch) => handleInlineItemChange(itemKey, patch)}
                           onDraftChange={(patch) => handleDraftChange(itemKey, patch)}
                           onUpdated={async (newData, opts = {}) => {
                             const isNormalizedDto =

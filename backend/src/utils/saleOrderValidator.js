@@ -738,6 +738,265 @@ function validateSubmitDesignAndQuoteInput(requestId, rawBody = {}, files = []) 
   };
 }
 
+function parseOptionalPositiveInt(rawValue, label) {
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    return { value: null };
+  }
+  const num = Number(rawValue);
+  if (!Number.isFinite(num) || !Number.isInteger(num) || num <= 0) {
+    return { error: `${label} phải là số nguyên dương.` };
+  }
+  return { value: num };
+}
+
+function parseOptionalNonNegativeInt(rawValue, label, max = MAX_ORDER_AMOUNT_VND) {
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    return { value: null };
+  }
+  const num = Number(rawValue);
+  if (!Number.isFinite(num) || num < 0) {
+    return { error: `${label} phải là số không âm.` };
+  }
+  const rounded = Math.round(num);
+  if (rounded > max) {
+    return { error: `${label} vượt quá giới hạn cho phép.` };
+  }
+  return { value: rounded };
+}
+
+/**
+ * Validate dữ liệu đầu vào khi Chủ xưởng (Owner) chỉnh sửa toàn bộ thông tin chi tiết yêu cầu CUSTOM trước khi gửi lại cho Sales
+ */
+function validateOwnerUpdateRequestInput(requestId, data = {}) {
+  const rawId = String(requestId ?? '').trim();
+  const parsedId = /^\d+$/.test(rawId) ? Number(rawId) : NaN;
+  if (!Number.isInteger(parsedId) || parsedId <= 0) {
+    return { isValid: false, error: 'Mã yêu cầu không hợp lệ.' };
+  }
+
+  const body = data && typeof data === 'object' ? data : {};
+
+  // Thông tin khách hàng
+  const contactResult = parseContactFields(
+    {
+      customer_name: body.contactName ?? body.contact_name ?? body.customerName ?? body.customer_name,
+      customer_phone: body.contactPhone ?? body.contact_phone ?? body.customerPhone ?? body.customer_phone,
+    },
+    { requireName: true, requirePhone: true }
+  );
+  if (contactResult.error) {
+    return { isValid: false, error: contactResult.error };
+  }
+
+  const rawEmail = body.contactEmail ?? body.contact_email ?? body.customerEmail ?? body.customer_email;
+  let contactEmail = null;
+  if (rawEmail !== undefined && rawEmail !== null && String(rawEmail).trim() !== '') {
+    if (typeof rawEmail !== 'string') {
+      return { isValid: false, error: 'Địa chỉ email khách hàng không hợp lệ.' };
+    }
+    const trimmedEmail = rawEmail.trim();
+    if (trimmedEmail.length > 255 || !EMAIL_REGEX.test(trimmedEmail)) {
+      return { isValid: false, error: 'Địa chỉ email khách hàng không đúng định dạng.' };
+    }
+    contactEmail = trimmedEmail;
+  }
+
+  const rawAddress = body.deliveryAddress ?? body.delivery_address;
+  let deliveryAddress = null;
+  if (rawAddress !== undefined && rawAddress !== null && String(rawAddress).trim() !== '') {
+    if (typeof rawAddress !== 'string') {
+      return { isValid: false, error: 'Địa chỉ giao hàng không hợp lệ.' };
+    }
+    const trimmedAddress = rawAddress.trim();
+    if (trimmedAddress.length > 255) {
+      return { isValid: false, error: 'Địa chỉ giao hàng không được vượt quá 255 ký tự.' };
+    }
+    deliveryAddress = trimmedAddress;
+  }
+
+  // Thông tin yêu cầu
+  const rawTitle = body.title;
+  if (!rawTitle || typeof rawTitle !== 'string' || !rawTitle.trim()) {
+    return { isValid: false, error: 'Tiêu đề đặt đóng là bắt buộc.' };
+  }
+  const title = rawTitle.trim();
+  if (title.length > 200) {
+    return { isValid: false, error: 'Tiêu đề đặt đóng không được vượt quá 200 ký tự.' };
+  }
+
+  const rawDescription = body.description;
+  let description = null;
+  if (rawDescription !== undefined && rawDescription !== null) {
+    if (typeof rawDescription !== 'string') {
+      return { isValid: false, error: 'Mô tả yêu cầu không hợp lệ.' };
+    }
+    const trimmedDesc = rawDescription.trim();
+    description = trimmedDesc || null;
+  }
+
+  const rawStaffNote = body.staffNote ?? body.staff_note;
+  let staffNote = undefined;
+  if (rawStaffNote !== undefined) {
+    if (rawStaffNote !== null && typeof rawStaffNote !== 'string') {
+      return { isValid: false, error: 'Ghi chú nội bộ không hợp lệ.' };
+    }
+    const trimmedNote = rawStaffNote ? rawStaffNote.trim() : '';
+    if (trimmedNote.length > 500) {
+      return { isValid: false, error: 'Ghi chú nội bộ không được vượt quá 500 ký tự.' };
+    }
+    staffNote = trimmedNote || null;
+  }
+
+  const budgetMinResult = parseOptionalNonNegativeInt(
+    body.budgetMin ?? body.budget_min,
+    'Ngân sách tối thiểu'
+  );
+  if (budgetMinResult.error) return { isValid: false, error: budgetMinResult.error };
+
+  const budgetMaxResult = parseOptionalNonNegativeInt(
+    body.budgetMax ?? body.budget_max,
+    'Ngân sách tối đa'
+  );
+  if (budgetMaxResult.error) return { isValid: false, error: budgetMaxResult.error };
+
+  if (
+    budgetMinResult.value !== null &&
+    budgetMaxResult.value !== null &&
+    budgetMaxResult.value < budgetMinResult.value
+  ) {
+    return {
+      isValid: false,
+      error: 'Ngân sách tối đa phải lớn hơn hoặc bằng ngân sách tối thiểu.',
+    };
+  }
+
+  const rawExpectedDate = body.expectedDate ?? body.expected_date;
+  let expectedDate = null;
+  if (rawExpectedDate !== undefined && rawExpectedDate !== null && String(rawExpectedDate).trim() !== '') {
+    const trimmedDate = String(rawExpectedDate).trim().slice(0, 10);
+    const parsedDate = new Date(trimmedDate);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmedDate) || isNaN(parsedDate.getTime())) {
+      return { isValid: false, error: 'Ngày mong muốn hoàn thiện không đúng định dạng (YYYY-MM-DD).' };
+    }
+    expectedDate = trimmedDate;
+  }
+
+  // Danh sách sản phẩm
+  const rawItems = body.items;
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    return { isValid: false, error: 'Yêu cầu phải có ít nhất một sản phẩm.' };
+  }
+
+  const seenItemIds = new Set();
+  const normalizedItems = [];
+
+  for (let i = 0; i < rawItems.length; i++) {
+    const it = rawItems[i] || {};
+    const label = `Sản phẩm thứ ${i + 1}`;
+
+    const rawItemId = it.requestItemId ?? it.request_item_id;
+    let requestItemId = null;
+    if (rawItemId !== undefined && rawItemId !== null && String(rawItemId).trim() !== '') {
+      const idStr = String(rawItemId).trim();
+      if (!/^\d+$/.test(idStr) || Number(idStr) <= 0) {
+        return { isValid: false, error: `${label} có mã sản phẩm không hợp lệ.` };
+      }
+      requestItemId = Number(idStr);
+      if (seenItemIds.has(requestItemId)) {
+        return { isValid: false, error: 'Danh sách sản phẩm bị trùng lặp mã.' };
+      }
+      seenItemIds.add(requestItemId);
+    }
+
+    const rawName = it.itemName ?? it.item_name;
+    if (!rawName || typeof rawName !== 'string' || !rawName.trim()) {
+      return { isValid: false, error: `${label} phải có tên sản phẩm.` };
+    }
+    const itemName = rawName.trim();
+    if (itemName.length > 200) {
+      return { isValid: false, error: `Tên sản phẩm "${itemName.slice(0, 40)}..." không được vượt quá 200 ký tự.` };
+    }
+
+    const categoryResult = parseOptionalPositiveInt(it.categoryId ?? it.category_id, `Danh mục của ${label}`);
+    if (categoryResult.error) return { isValid: false, error: categoryResult.error };
+
+    const roomResult = parseOptionalPositiveInt(it.roomId ?? it.room_id, `Không gian phòng của ${label}`);
+    if (roomResult.error) return { isValid: false, error: roomResult.error };
+
+    const materialResult = parseOptionalPositiveInt(it.materialId ?? it.material_id, `Chất liệu của ${label}`);
+    if (materialResult.error) return { isValid: false, error: materialResult.error };
+
+    const colorResult = parseOptionalPositiveInt(it.colorId ?? it.color_id, `Màu sắc của ${label}`);
+    if (colorResult.error) return { isValid: false, error: colorResult.error };
+
+    const lengthResult = parseOptionalPositiveInt(it.lengthCm ?? it.length_cm, `Chiều dài (cm) của ${label}`);
+    if (lengthResult.error) return { isValid: false, error: lengthResult.error };
+
+    const widthResult = parseOptionalPositiveInt(it.widthCm ?? it.width_cm, `Chiều rộng (cm) của ${label}`);
+    if (widthResult.error) return { isValid: false, error: widthResult.error };
+
+    const heightResult = parseOptionalPositiveInt(it.heightCm ?? it.height_cm, `Chiều cao (cm) của ${label}`);
+    if (heightResult.error) return { isValid: false, error: heightResult.error };
+
+    const qty = Number(it.quantity);
+    if (!Number.isFinite(qty) || !Number.isInteger(qty) || qty <= 0) {
+      return { isValid: false, error: `Số lượng của ${label} phải là số nguyên lớn hơn 0.` };
+    }
+
+    const unitPriceResult = parseOptionalNonNegativeInt(
+      it.unitPrice ?? it.unit_price,
+      `Đơn giá của ${label}`
+    );
+    if (unitPriceResult.error) return { isValid: false, error: unitPriceResult.error };
+
+    const rawItemDesc = it.description ?? it.technicalNotes ?? it.technical_notes;
+    let itemDescription = null;
+    if (rawItemDesc !== undefined && rawItemDesc !== null) {
+      if (typeof rawItemDesc !== 'string') {
+        return { isValid: false, error: `Mô tả quy cách của ${label} không hợp lệ.` };
+      }
+      const trimmedItemDesc = rawItemDesc.trim();
+      if (trimmedItemDesc.length > 500) {
+        return { isValid: false, error: `Mô tả quy cách của ${label} không được vượt quá 500 ký tự.` };
+      }
+      itemDescription = trimmedItemDesc || null;
+    }
+
+    normalizedItems.push({
+      requestItemId,
+      itemName,
+      categoryId: categoryResult.value,
+      roomId: roomResult.value,
+      materialId: materialResult.value,
+      colorId: colorResult.value,
+      lengthCm: lengthResult.value,
+      widthCm: widthResult.value,
+      heightCm: heightResult.value,
+      quantity: qty,
+      unitPrice: unitPriceResult.value,
+      description: itemDescription,
+    });
+  }
+
+  return {
+    isValid: true,
+    value: {
+      requestId: parsedId,
+      contactName: contactResult.customerName,
+      contactPhone: contactResult.customerPhone,
+      contactEmail,
+      deliveryAddress,
+      title,
+      description,
+      staffNote,
+      budgetMin: budgetMinResult.value,
+      budgetMax: budgetMaxResult.value,
+      expectedDate,
+      items: normalizedItems,
+    },
+  };
+}
+
 /**
  * Validate dữ liệu đầu vào khi Sales tạo đơn đặt hàng may đo/thiết kế (Order Request)
  */
@@ -1301,6 +1560,7 @@ module.exports = {
   validateCancelRequestInput,
   validateFinalizeQuoteInput,
   validateSubmitDesignAndQuoteInput,
+  validateOwnerUpdateRequestInput,
   calculateQuotedPrice,
   validateCreateSalesRequestInput,
   buildOrderSettlementUpdate,

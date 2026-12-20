@@ -24,6 +24,7 @@ const {
   cancelOrderRequest: cancelOrderRequestModel,
   finalizeOrderRequestQuote: finalizeOrderRequestQuoteModel,
   submitOrderRequestDesignAndQuote: submitOrderRequestDesignAndQuoteModel,
+  updateOrderRequestByOwner: updateOrderRequestByOwnerModel,
 } = require('../models/SaleRequestModel');
 
 const { OrderRequest } = require('../models/OrderRequestModel');
@@ -38,6 +39,7 @@ const {
   validateCancelRequestInput,
   validateFinalizeQuoteInput,
   validateSubmitDesignAndQuoteInput,
+  validateOwnerUpdateRequestInput,
   toContractDTO,
   toOrderDTO,
 } = require('../utils/saleOrderValidator');
@@ -785,6 +787,42 @@ async function finalizeRequestQuote(req, res, next) {
 }
 
 /**
+ * PUT /api/sale-orders/requests/:id/owner-update
+ * Chủ xưởng (Owner) chỉnh sửa toàn bộ thông tin chi tiết của yêu cầu trước khi gửi lại cho Sales
+ */
+async function ownerUpdateRequest(req, res, next) {
+  try {
+    const validation = validateOwnerUpdateRequestInput(req.params?.id, req.body);
+    if (!validation.isValid) {
+      return next(new ApiError(400, validation.error));
+    }
+
+    const updatedBy = req.user?.email || req.user?.full_name || 'OWNER';
+    const request = await updateOrderRequestByOwnerModel(validation.value.requestId, {
+      ...validation.value,
+      updatedBy,
+    });
+
+    return res.status(200).json(buildSuccessResponse({
+      status: 200,
+      message: 'Cập nhật thông tin chi tiết yêu cầu thành công.',
+      data: toRequestDTO(request),
+      req,
+    }));
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return next(error);
+    }
+    if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) {
+      return next(new ApiError(error.statusCode, error.detail || error.message));
+    }
+    const apiError = new ApiError(500, 'Lỗi máy chủ khi cập nhật thông tin chi tiết yêu cầu.');
+    apiError.cause = error;
+    return next(apiError);
+  }
+}
+
+/**
  * POST /api/sale-orders/requests/:id/cancel
  * Chủ xưởng hủy yêu cầu khách hàng (chuyển sang CANCELLED)
  */
@@ -897,5 +935,6 @@ module.exports = {
   submitDesignAndQuote,
   createSalesRequest,
   updateSalesRequest,
+  ownerUpdateRequest,
   cancelRequest,
 };
